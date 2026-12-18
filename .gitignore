@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+
+# Environment & secrets
+.env
+.env.local
+
+# Logs & experiment outputs
+logs/*.log
+logs/*.csv
+experiments/*.csv
+experiments/*.json
+!logs/.gitkeep
+!experiments/.gitkeep
+!models/.gitkeep
+
+# Local media & model weights
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.pt
+*.onnx
+*.engine
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.pytest_cache/

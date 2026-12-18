@@ -1,0 +1,167 @@
+[
+  {
+    "id": "atcs-dki-jakarta",
+    "name": "ATCS DKI Jakarta",
+    "city": "Jakarta",
+    "province": "DKI Jakarta",
+    "category": "atcs_kota",
+    "portal_url": "https://atcs-jakarta.com/Maps",
+    "latitude": -6.2088,
+    "longitude": 106.8456,
+    "adapter": "generic",
+    "notes": "Official Jakarta Transportation Agency ATCS portal"
+  },
+  {
+    "id": "jakarta-smart-city",
+    "name": "Jakarta Smart City CCTV",
+    "city": "Jakarta",
+    "province": "DKI Jakarta",
+    "category": "atcs_kota",
+    "portal_url": "https://smartcity.jakarta.go.id",
+    "latitude": -6.1754,
+    "longitude": 106.8272,
+    "adapter": "generic",
+    "notes": "Jakarta provincial government portal"
+  },
+  {
+    "id": "lewatmana-national",
+    "name": "Lewatmana.com",
+    "city": "Jakarta",
+    "province": "DKI Jakarta",
+    "category": "national_aggregator",
+    "portal_url": "https://lewatmana.com/cam",
+    "latitude": -6.2297,
+    "longitude": 106.8295,
+    "adapter": "lewatmana",
+    "notes": "Private national aggregator covering Jabodetabek, Bandung, Surabaya"
+  },
+  {
+    "id": "bpjt-toll-cctv",
+    "name": "BPJT (Badan Pengatur Jalan Tol)",
+    "city": "Nasional",
+    "province": "DKI Jakarta",
+    "category": "toll_road",
+    "portal_url": "https://bpjt.pu.go.id/cctv/",
+    "latitude": -6.2350,
+    "longitude": 106.7980,
+    "adapter": "bpjt",
+    "notes": "Ministry of Public Works; covers toll roads across many provinces",
+    "extra_params": {
+      "id_ruas": ""
+    }
+  },
+  {
+    "id": "binamarga-pu-tol",
+    "name": "Bina Marga PU CCTV Tol",
+    "city": "Nasional",
+    "province": "DKI Jakarta",
+    "category": "toll_road",
+    "portal_url": "https://binamarga.pu.go.id/contents/cctv_tol/",
+    "latitude": -6.2355,
+    "longitude": 106.7990,
+    "adapter": "bpjt",
+    "notes": "Requires id_ruas (toll segment) parameter per road",
+    "extra_params": {
+      "id_ruas": ""
+    }
+  },
+  {
+    "id": "kemenhub-mudik",
+    "name": "Kemenhub Mudik CCTV",
+    "city": "Nasional",
+    "province": "DKI Jakarta",
+    "category": "national_aggregator",
+    "portal_url": "https://mudik.kemenhub.go.id/cctv",
+    "latitude": -6.1765,
+    "longitude": 106.8225,
+    "adapter": "generic",
+    "notes": "Ministry of Transportation; most active during Lebaran travel season"
+  },
+  {
+    "id": "atcs-bandung-pelindung",
+    "name": "ATCS Kota Bandung (Pelindung)",
+    "city": "Bandung",
+    "province": "Jawa Barat",
+    "category": "atcs_kota",
+    "portal_url": "https://pelindung.bandung.go.id",
+    "latitude": -6.9175,
+    "longitude": 107.6191,
+    "adapter": "generic",
+    "notes": "Official Bandung Transportation Agency portal"
+  },
+  {
+    "id": "atcs-dishub-bandung",
+    "name": "ATCS Dishub Bandung",
+    "city": "Bandung",
+    "province": "Jawa Barat",
+    "category": "atcs_kota",
+    "portal_url": "https://atcs-dishub.bandung.go.id",
+    "latitude": -6.9147,
+    "longitude": 107.6098,
+    "adapter": "generic",
+    "notes": "200+ camera points reported"
+  },
+  {
+    "id": "atcs-kota-cirebon",
+    "name": "ATCS Kota Cirebon",
+    "city": "Cirebon",
+    "province": "Jawa Barat",
+    "category": "atcs_kota",
+    "portal_url": "https://dishub.cirebonkota.go.id/atcs/",
+    "latitude": -6.7320,
+    "longitude": 108.5523,
+    "adapter": "generic",
+    "notes": "Official Cirebon city portal"
+  },
+  {
+    "id": "atcs-kota-padang",
+    "name": "ATCS Kota Padang",
+    "city": "Padang",
+    "province": "Sumatera Barat",
+    "category": "atcs_kota",
+    "portal_url": "https://atcs.dishub.padang.go.id",
+    "latitude": -0.9471,
+    "longitude": 100.4172,
+    "adapter": "generic",
+    "notes": "West Sumatra regional capital ATCS portal"
+  },
+  {
+    "id": "diskominfo-solok-sry01",
+    "name": "CCTV Area Publik Kota Solok (Simpang Surya 1)",
+    "city": "Kota Solok",
+    "province": "Sumatera Barat",
+    "category": "atcs_kota",
+    "portal_url": "https://kominfo.solokkota.go.id/showcctv",
+    "latitude": -0.7978,
+    "longitude": 100.6562,
+    "adapter": "solok",
+    "notes": "Official Diskominfo Kota Solok public CCTV portal (initial thesis target)",
+    "extra_params": {
+      "kode_cctv": "SRY01"
+    }
+  },
+  {
+    "id": "cctv-kota-yogyakarta",
+    "name": "CCTV Publik Kota Yogyakarta",
+    "city": "Yogyakarta",
+    "province": "DI Yogyakarta",
+    "category": "atcs_kota",
+    "portal_url": "https://cctv.jogjakarta.go.id",
+    "latitude": -7.7956,
+    "longitude": 110.3695,
+    "adapter": "generic",
+    "notes": "~182 public cameras reported (2025 city data)"
+  },
+  {
+    "id": "cctv-kanjeng-gresik",
+    "name": "CCTV Kanjeng Gresik",
+    "city": "Gresik",
+    "province": "Jawa Timur",
+    "category": "atcs_kota",
+    "portal_url": "https://cctvkanjeng.gresikkab.go.id",
+    "latitude": -7.1566,
+    "longitude": 112.6555,
+    "adapter": "generic",
+    "notes": "Official Gresik regency portal"
+  }
+]

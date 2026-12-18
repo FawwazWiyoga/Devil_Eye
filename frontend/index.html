@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>CCTV Vision — Nationwide Public CCTV Monitoring Platform</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+
+  <link rel="stylesheet" href="/css/variables.css" />
+  <link rel="stylesheet" href="/css/layout.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- A. Header -->
+    <header class="card app-header">
+      <div>
+        <h1 class="brand-title">CCTV Vision</h1>
+        <p class="brand-subtitle">Nationwide Public CCTV Monitoring &amp; Computer Vision Research Platform</p>
+      </div>
+      <div class="header-actions">
+        <span id="registrySummaryBadge" class="badge badge-grey">0 sources online / 0 registered</span>
+        <button id="checkAllBtn" class="btn" type="button">Check All Portals</button>
+        <button id="openAddSourceBtn" class="btn" type="button">+ Add Source</button>
+        <button id="openManualBtn" class="btn" type="button">Manual / Local Input</button>
+      </div>
+    </header>
+
+    <!-- B & C. Map Panel + Video Panel -->
+    <main class="workspace-grid">
+      <section class="card map-panel">
+        <div class="panel-title">
+          <span>Indonesia Public CCTV Map</span>
+          <span id="resolverRateText" class="note-text">Resolver success: --</span>
+        </div>
+
+        <div class="filter-bar">
+          <input id="searchInput" class="input" type="search" placeholder="Search city, name, URL..." />
+          <select id="provinceFilter" class="select">
+            <option value="">All Provinces</option>
+          </select>
+          <select id="categoryFilter" class="select">
+            <option value="">All Categories</option>
+            <option value="atcs_kota">ATCS Kota</option>
+            <option value="toll_road">Toll Road</option>
+            <option value="national_aggregator">National Aggregator</option>
+          </select>
+          <select id="statusFilter" class="select">
+            <option value="">All Statuses</option>
+            <option value="Connected">Connected</option>
+            <option value="Unresolved">Unresolved</option>
+            <option value="Disconnected">Disconnected</option>
+            <option value="Stream unavailable">Stream unavailable</option>
+          </select>
+        </div>
+
+        <div id="map" aria-label="Interactive map of public CCTV sources across Indonesia"></div>
+      </section>
+
+      <section id="videoPanel" class="card video-panel">
+        <button id="mobileBackBtn" class="btn mobile-back-btn" type="button">&larr; Back to Map</button>
+
+        <div class="panel-title">
+          <span id="activeSourceTitle">No Camera Selected</span>
+          <span id="connectionBadge" class="badge badge-grey">Disconnected</span>
+        </div>
+
+        <div class="video-stage">
+          <img id="mjpegPlayer" class="hidden" alt="Live annotated CCTV stream" />
+          <video id="hlsPlayer" class="hidden" controls autoplay muted playsinline></video>
+          <iframe id="iframePlayer" class="hidden" title="Embedded CCTV portal"></iframe>
+          <div id="videoPlaceholder" class="video-placeholder">
+            <p>Select a camera marker on the Indonesia map or use <strong>Manual / Local Input</strong> to start monitoring.</p>
+            <a id="openPortalFallbackBtn" class="btn btn-primary hidden" target="_blank" rel="noopener noreferrer">
+              View at Original Portal
+            </a>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <button id="startBtn" class="btn btn-primary" type="button">Start</button>
+          <button id="stopBtn" class="btn btn-danger" type="button">Stop</button>
+          <button id="reconnectBtn" class="btn" type="button">Reconnect</button>
+          <span id="resolutionMeta" class="note-text">Resolution method: --</span>
+        </div>
+
+        <!-- D. Detection Configuration -->
+        <details open>
+          <summary style="cursor:pointer;font-weight:600;margin-top:0.5rem;">Detection Configuration</summary>
+          <div class="config-grid">
+            <div>
+              <label class="field-label" for="detEnabled">Object Detection</label>
+              <select id="detEnabled" class="select">
+                <option value="true" selected>Enabled</option>
+                <option value="false">Disabled</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="modelWeights">Model Weights</label>
+              <select id="modelWeights" class="select">
+                <option value="yolo11n.pt" selected>yolo11n.pt</option>
+                <option value="yolov8n.pt">yolov8n.pt</option>
+                <option value="rtdetr-l.pt">rtdetr-l.pt</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="confSlider">Confidence: <span id="confVal">0.50</span></label>
+              <input id="confSlider" class="input" type="range" min="0.10" max="0.95" step="0.05" value="0.50" />
+            </div>
+            <div>
+              <label class="field-label" for="iouSlider">IoU: <span id="iouVal">0.45</span></label>
+              <input id="iouSlider" class="input" type="range" min="0.10" max="0.95" step="0.05" value="0.45" />
+            </div>
+            <div>
+              <label class="field-label" for="imgszSelect">Input Resolution</label>
+              <select id="imgszSelect" class="select">
+                <option value="320">320</option>
+                <option value="480" selected>480</option>
+                <option value="640">640</option>
+                <option value="960">960</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="intervalInput">Frame Interval</label>
+              <input id="intervalInput" class="input" type="number" min="1" max="15" value="3" />
+            </div>
+          </div>
+          <div class="control-row">
+            <button id="applyConfigBtn" class="btn" type="button">Apply Detection Config</button>
+            <input id="expNameInput" class="input" style="max-width:220px;" type="text" value="baseline_vehicle_detection" />
+            <button id="exportCsvBtn" class="btn" type="button">Export CSV</button>
+            <button id="saveLogBtn" class="btn" type="button">Save Exp Log</button>
+          </div>
+        </details>
+      </section>
+    </main>
+
+    <!-- E & F. Performance Metrics + Detection Results -->
+    <section class="telemetry-grid">
+      <div class="card">
+        <div class="panel-title"><span>Performance Metrics (Active Feed)</span></div>
+        <div class="metric-grid">
+          <div class="metric-card"><div class="metric-label">Processing FPS</div><div id="mProcFps" class="metric-value">0.0</div></div>
+          <div class="metric-card"><div class="metric-label">Average FPS</div><div id="mAvgFps" class="metric-value">0.0</div></div>
+          <div class="metric-card"><div class="metric-label">Source FPS</div><div id="mSrcFps" class="metric-value">0.0</div></div>
+          <div class="metric-card"><div class="metric-label">Inference FPS</div><div id="mInfFps" class="metric-value">0.0</div></div>
+          <div class="metric-card"><div class="metric-label">Inference Latency</div><div id="mInfLat" class="metric-value">0.0 ms</div></div>
+          <div class="metric-card"><div class="metric-label">Retrieval Latency</div><div id="mRetLat" class="metric-value">0.0 ms</div></div>
+          <div class="metric-card"><div class="metric-label">Resolution</div><div id="mRes" class="metric-value">0x0</div></div>
+          <div class="metric-card"><div class="metric-label">Uptime</div><div id="mUptime" class="metric-value">0.0 s</div></div>
+          <div class="metric-card"><div class="metric-label">CPU / RAM</div><div id="mSys" class="metric-value">0% / 0 MB</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="panel-title">
+          <span>Detection Results (Current Frame)</span>
+          <span id="supportedClassesText" class="note-text">Classes: --</span>
+        </div>
+        <div class="metric-grid">
+          <div class="metric-card"><div class="metric-label">Total Frame</div><div id="cTotal" class="metric-value">0</div></div>
+          <div class="metric-card"><div class="metric-label">Cars</div><div id="cCar" class="metric-value">0</div></div>
+          <div class="metric-card"><div class="metric-label">Motorcycles</div><div id="cMotorcycle" class="metric-value">0</div></div>
+          <div class="metric-card"><div class="metric-label">Buses</div><div id="cBus" class="metric-value">0</div></div>
+          <div class="metric-card"><div class="metric-label">Trucks</div><div id="cTruck" class="metric-value">0</div></div>
+          <div class="metric-card"><div class="metric-label">Bicycles</div><div id="cBicycle" class="metric-value">0</div></div>
+          <div class="metric-card"><div class="metric-label">Persons</div><div id="cPerson" class="metric-value">0</div></div>
+        </div>
+        <p class="note-text">Note: Per-frame detection counts only — not unique vehicles passing through an intersection (requires tracking).</p>
+      </div>
+    </section>
+
+    <!-- G. System Logs -->
+    <section class="card">
+      <div class="panel-title"><span>System &amp; Resolver Logs</span></div>
+      <div id="logBox" class="log-box">Waiting for events...</div>
+    </section>
+  </div>
+
+  <!-- Add Source Modal -->
+  <dialog id="addSourceModal" class="modal">
+    <h3 style="margin-top:0;">Add Public CCTV Source</h3>
+    <form id="addSourceForm" style="display:grid;gap:0.65rem;">
+      <input name="name" class="input" placeholder="Camera / Portal Name" required />
+      <input name="city" class="input" placeholder="City (e.g. Padang)" required />
+      <input name="province" class="input" placeholder="Province (e.g. Sumatera Barat)" required />
+      <select name="category" class="select">
+        <option value="atcs_kota">ATCS Kota</option>
+        <option value="toll_road">Toll Road</option>
+        <option value="national_aggregator">National Aggregator</option>
+      </select>
+      <input name="portal_url" class="input" type="url" placeholder="https://..." required />
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;">
+        <input name="latitude" class="input" type="number" step="0.0001" placeholder="Latitude (e.g. -0.9471)" required />
+        <input name="longitude" class="input" type="number" step="0.0001" placeholder="Longitude (e.g. 100.4172)" required />
+      </div>
+      <div class="control-row" style="justify-content:flex-end;">
+        <button id="cancelAddSource" class="btn" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Save Source</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Manual / Local Source Modal -->
+  <dialog id="manualSourceModal" class="modal">
+    <h3 style="margin-top:0;">Manual / Local Video Input</h3>
+    <form id="manualSourceForm" style="display:grid;gap:0.65rem;">
+      <select id="manualType" class="select">
+        <option value="video_file">Local Video File (.mp4/.avi/.mkv)</option>
+        <option value="stream_url">Authorized Direct Stream URL (.m3u8/rtsp)</option>
+        <option value="webcam">Local Webcam (Index)</option>
+      </select>
+      <input id="manualValue" class="input" placeholder="Path, URL, or webcam index (e.g. 0)" required />
+      <div class="control-row" style="justify-content:flex-end;">
+        <button id="cancelManual" class="btn" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Start Manual Stream</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/map.js"></script>
+  <script src="/js/player.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
