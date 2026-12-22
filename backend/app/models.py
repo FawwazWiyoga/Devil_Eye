@@ -130,3 +130,10 @@ class SystemStatusResponse(BaseModel):
     detection_config: Dict[str, Any] = Field(default_factory=dict)
     registry_summary: Dict[str, Any] = Field(default_factory=dict)
     logs: List[Dict[str, str]] = Field(default_factory=list)
+
+
+class AIChatRequest(BaseModel):
+    """User query for the Explainable AI & BMKG assistant."""
+
+    question: str = Field(..., min_length=1, max_length=1000)
+    city: Optional[str] = None

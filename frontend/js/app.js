@@ -1,22 +1,39 @@
 (() => {
   let selectedSource = null;
   let allSources = [];
+  let currentView = "explore";
+  let exploreMode = "grid";
+
+  const VIEW_TITLES = {
+    explore: "Jelajahi Kamera",
+    ai: "Asisten Explainable AI",
+    model: "Pemantauan Kondisi Model",
+  };
 
   const el = {
+    sidebarNav: document.getElementById("sidebarNav"),
+    navBackdrop: document.getElementById("navBackdrop"),
+    mobileMenuBtn: document.getElementById("mobileMenuBtn"),
+    viewHeading: document.getElementById("viewHeading"),
+    workspaceBody: document.getElementById("workspaceBody"),
+    aiDock: document.getElementById("aiDock"),
+    aiDockForm: document.getElementById("aiDockForm"),
+    aiDockInput: document.getElementById("aiDockInput"),
+    clock: document.getElementById("liveClock"),
     summaryBadge: document.getElementById("registrySummaryBadge"),
     resolverRate: document.getElementById("resolverRateText"),
     search: document.getElementById("searchInput"),
     province: document.getElementById("provinceFilter"),
     category: document.getElementById("categoryFilter"),
     status: document.getElementById("statusFilter"),
-    videoPanel: document.getElementById("videoPanel"),
-    mobileBackBtn: document.getElementById("mobileBackBtn"),
     activeTitle: document.getElementById("activeSourceTitle"),
     connBadge: document.getElementById("connectionBadge"),
     resMeta: document.getElementById("resolutionMeta"),
     startBtn: document.getElementById("startBtn"),
+    watchHlsBtn: document.getElementById("watchHlsBtn"),
     stopBtn: document.getElementById("stopBtn"),
     reconnectBtn: document.getElementById("reconnectBtn"),
+    syncSumbarBtn: document.getElementById("syncSumbarBtn"),
     checkAllBtn: document.getElementById("checkAllBtn"),
     confSlider: document.getElementById("confSlider"),
     confVal: document.getElementById("confVal"),
@@ -30,17 +47,102 @@
     addSourceForm: document.getElementById("addSourceForm"),
     manualModal: document.getElementById("manualSourceModal"),
     manualForm: document.getElementById("manualSourceForm"),
+    regTableBody: document.getElementById("regTableBody"),
+    regTableCount: document.getElementById("regTableCount"),
+    toastContainer: document.getElementById("toastContainer"),
   };
 
-  function setStatusBadge(statusText) {
-    el.connBadge.textContent = statusText;
-    el.connBadge.className = "badge";
-    if (statusText === "Connected") el.connBadge.classList.add("badge-green");
-    else if (statusText === "Connecting") el.connBadge.classList.add("badge-yellow");
-    else if (["Stream unavailable", "Invalid source", "Connection timeout", "Stream interrupted"].includes(statusText)) {
-      el.connBadge.classList.add("badge-red");
+  function showToast(message, type = "info") {
+    const t = document.createElement("div");
+    t.className = `toast ${type}`;
+    t.textContent = message;
+    el.toastContainer.appendChild(t);
+    setTimeout(() => t.remove(), 3800);
+  }
+  window.showToast = showToast;
+
+  function updateClock() {
+    try {
+      const fmt = new Intl.DateTimeFormat("id-ID", {
+        timeZone: "Asia/Jakarta",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }).format(new Date());
+      el.clock.textContent = `${fmt} WIB`;
+    } catch (_) {
+      el.clock.textContent = "--:--:-- WIB";
+    }
+  }
+
+  function setStatusPill(pillEl, statusText) {
+    const span = pillEl.querySelector("span:last-child");
+    if (span) span.textContent = statusText;
+    else pillEl.textContent = statusText;
+
+    pillEl.className = "status-pill";
+    if (statusText === "Connected" || statusText.includes("aktif")) {
+      pillEl.classList.add("ok");
+    } else if (statusText === "Connecting") {
+      pillEl.classList.add("warn");
+    } else if (
+      ["Stream unavailable", "Invalid source", "Connection timeout", "Stream interrupted"].includes(statusText)
+    ) {
+      pillEl.classList.add("err");
+    }
+  }
+
+  function closeMobileNav() {
+    el.sidebarNav.classList.remove("open");
+    el.navBackdrop.classList.remove("open");
+  }
+
+  function switchView(viewId) {
+    currentView = viewId;
+    el.viewHeading.textContent = VIEW_TITLES[viewId] || "CCTV Vision";
+    closeMobileNav();
+
+    document.querySelectorAll(".nav-item").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === viewId);
+    });
+    document.querySelectorAll(".tab-pane").forEach((p) => {
+      p.classList.toggle("active", p.id === `view-${viewId}`);
+    });
+
+    const isAi = viewId === "ai";
+    el.aiDock.classList.toggle("dock-hidden", isAi);
+    el.workspaceBody.classList.toggle("ai-active", isAi);
+
+    if (viewId === "explore") {
+      if (exploreMode === "grid") {
+        MultiView.resumeGrid();
+      } else {
+        MultiView.pauseAll();
+        MapController.invalidateSize();
+      }
     } else {
-      el.connBadge.classList.add("badge-grey");
+      MultiView.pauseAll();
+    }
+
+    if (isAi) {
+      AiPanel.onOpen();
+    }
+  }
+
+  function switchExploreMode(mode) {
+    exploreMode = mode;
+    document.querySelectorAll("[data-explore-mode]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.exploreMode === mode);
+    });
+    document.getElementById("explore-grid").classList.toggle("hidden", mode !== "grid");
+    document.getElementById("explore-map").classList.toggle("hidden", mode !== "map");
+
+    if (mode === "map") {
+      MultiView.pauseAll();
+      MapController.invalidateSize();
+    } else if (currentView === "explore") {
+      MultiView.resumeGrid();
     }
   }
 
@@ -56,7 +158,48 @@
     };
   }
 
-  async function refreshSources() {
+  function populateProvinceDropdown(sources) {
+    const current = el.province.value;
+    const provinces = [...new Set(sources.map((s) => s.province))].sort();
+    el.province.innerHTML = '<option value="">Semua Provinsi</option>';
+    provinces.forEach((p) => {
+      const opt = document.createElement("option");
+      opt.value = p;
+      opt.textContent = p;
+      if (p === current) opt.selected = true;
+      el.province.appendChild(opt);
+    });
+  }
+
+  function renderRegistryTable(sources) {
+    el.regTableCount.textContent = `${sources.length} sumber`;
+    el.regTableBody.innerHTML = "";
+    sources.forEach((src) => {
+      const tr = document.createElement("tr");
+      const cls =
+        src.status === "Connected"
+          ? "ok"
+          : src.status === "Connecting"
+          ? "warn"
+          : src.status === "Stream unavailable"
+          ? "err"
+          : "";
+      tr.innerHTML = `
+        <td style="font-weight:500;">${src.name}</td>
+        <td>${src.city}</td>
+        <td>${src.province}</td>
+        <td style="color:var(--text-muted);font-family:var(--font-mono);font-size:0.72rem;">${src.adapter}</td>
+        <td><span class="status-pill ${cls}"><span class="status-dot"></span>${src.status}</span></td>
+        <td><button class="btn btn-sm tbl-open-btn" type="button">Inspeksi AI</button></td>
+      `;
+      tr.querySelector(".tbl-open-btn").addEventListener("click", () => {
+        openSourceInModelView(src, true);
+      });
+      el.regTableBody.appendChild(tr);
+    });
+  }
+
+  async function refreshSources(updateMultiView = false) {
     const filters = {
       search: el.search.value.trim(),
       province: el.province.value,
@@ -67,38 +210,39 @@
     if (!filters.search && !filters.province && !filters.category && !filters.status) {
       allSources = sources;
       populateProvinceDropdown(allSources);
+      renderRegistryTable(allSources);
+      if (updateMultiView) {
+        MultiView.setSources(allSources);
+      }
     }
     MapController.renderMarkers(sources);
   }
 
-  function populateProvinceDropdown(sources) {
-    const current = el.province.value;
-    const provinces = [...new Set(sources.map((s) => s.province))].sort();
-    el.province.innerHTML = '<option value="">All Provinces</option>';
-    provinces.forEach((p) => {
-      const opt = document.createElement("option");
-      opt.value = p;
-      opt.textContent = p;
-      if (p === current) opt.selected = true;
-      el.province.appendChild(opt);
-    });
-  }
-
-  async function startSelectedSource(src) {
+  async function openSourceInModelView(src, startAi = true) {
     selectedSource = src;
+    switchView("model");
     el.activeTitle.textContent = `${src.name} (${src.city})`;
-    el.videoPanel.classList.add("mobile-sheet-open");
-    MapController.focusSource(src);
-    setStatusBadge("Connecting");
-    PlayerController.showUnresolved("Resolving portal stream...", src.portal_url);
+
+    if (!startAi && src.resolved_stream_url) {
+      setStatusPill(el.connBadge, "Connected");
+      el.resMeta.textContent = "Mode: HLS Cepat (Browser)";
+      PlayerController.showHlsNative(src.resolved_stream_url, (err) => {
+        setStatusPill(el.connBadge, "Stream unavailable");
+        PlayerController.showUnresolved(`HLS error: ${err}`, src.portal_url);
+      });
+      return;
+    }
+
+    setStatusPill(el.connBadge, "Connecting");
+    PlayerController.showUnresolved("Meresolve stream dari portal...", src.portal_url);
 
     try {
       const res = await Api.startStream({
         source_id: src.id,
         ...currentDetectionCfg(),
       });
-      setStatusBadge(res.status || "Disconnected");
-      el.resMeta.textContent = `Resolution: ${res.resolution_type || "--"}`;
+      setStatusPill(el.connBadge, res.status || "Disconnected");
+      el.resMeta.textContent = `Mode: ${res.resolution_type || "--"} (AI YOLO)`;
 
       if (res.started && res.resolution_type === "iframe_embed" && res.resolved_url) {
         PlayerController.showIframe(res.resolved_url);
@@ -106,14 +250,34 @@
         PlayerController.showBackendMjpeg();
       } else {
         PlayerController.showUnresolved(
-          res.message || "Stream unresolved or unavailable.",
+          res.message || "Stream belum tersedia atau unresolved.",
           res.portal_url || src.portal_url
         );
       }
-      await refreshSources();
+      await refreshSources(false);
     } catch (err) {
-      setStatusBadge("Stream unavailable");
+      setStatusPill(el.connBadge, "Stream unavailable");
       PlayerController.showUnresolved(`Error: ${err.message}`, src.portal_url);
+    }
+  }
+
+  async function runSyncSumbar(silent = false) {
+    el.syncSumbarBtn.disabled = true;
+    el.syncSumbarBtn.textContent = "Syncing...";
+    try {
+      const res = await Api.syncSumbar(false);
+      await refreshSources(true);
+      if (!silent) {
+        showToast(
+          `Sinkronisasi selesai: ${res.total_discovered} kamera Sumatera Barat`,
+          res.total_discovered > 0 ? "ok" : "warn"
+        );
+      }
+    } catch (err) {
+      if (!silent) showToast(`Gagal sync Sumbar: ${err.message}`, "err");
+    } finally {
+      el.syncSumbarBtn.disabled = false;
+      el.syncSumbarBtn.textContent = "Sync Sumbar";
     }
   }
 
@@ -121,13 +285,13 @@
     try {
       const st = await Api.getStatus();
       const reg = st.registry_summary || {};
-      el.summaryBadge.textContent = `${reg.connected_count || 0} online / ${reg.total_registered || 0} registered`;
-      el.resolverRate.textContent = `Resolver success: ${reg.resolver_success_rate_pct ?? 0}% (${reg.resolved_count || 0}/${reg.checked_count || 0} checked)`;
+      setStatusPill(el.summaryBadge, `${reg.connected_count || 0} / ${reg.total_registered || 0} aktif`);
+      el.resolverRate.textContent = `Resolved: ${reg.resolver_success_rate_pct ?? 0}% (${reg.resolved_count || 0}/${reg.checked_count || 0})`;
 
-      if (st.active_source_name) {
+      if (st.is_streaming && st.active_source_name) {
         el.activeTitle.textContent = st.active_source_name;
+        setStatusPill(el.connBadge, st.connection_status || "Disconnected");
       }
-      setStatusBadge(st.connection_status || "Disconnected");
 
       if (st.performance) {
         const p = st.performance;
@@ -135,9 +299,9 @@
         document.getElementById("mAvgFps").textContent = p.average_processing_fps.toFixed(1);
         document.getElementById("mSrcFps").textContent = p.source_video_fps.toFixed(1);
         document.getElementById("mInfFps").textContent = p.model_inference_fps.toFixed(1);
-        document.getElementById("mInfLat").textContent = `${p.inference_latency_ms.toFixed(1)} ms`;
-        document.getElementById("mRetLat").textContent = `${p.frame_retrieval_latency_ms.toFixed(1)} ms`;
-        document.getElementById("mRes").textContent = `${p.frame_width}x${p.frame_height}`;
+        document.getElementById("mInfLat").textContent = `${p.inference_latency_ms.toFixed(0)} ms`;
+        document.getElementById("mRetLat").textContent = `${p.frame_retrieval_latency_ms.toFixed(0)} ms`;
+        document.getElementById("mRes").textContent = `${p.frame_width}×${p.frame_height}`;
         document.getElementById("mUptime").textContent = `${p.stream_uptime_sec.toFixed(1)} s`;
         document.getElementById("mSys").textContent = `${p.cpu_percent.toFixed(0)}% / ${p.ram_used_mb.toFixed(0)} MB`;
       }
@@ -164,15 +328,56 @@
           .map((l) => `[${l.timestamp}] <strong>${l.level}</strong> (${l.logger}): ${l.message}`)
           .join("<br>");
       }
-    } catch (_) {
-      // Ignore transient poll errors during server reload
-    }
+    } catch (_) {}
   }
 
   function wireEvents() {
+    // Left navigation
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+    el.mobileMenuBtn.addEventListener("click", () => {
+      el.sidebarNav.classList.toggle("open");
+      el.navBackdrop.classList.toggle("open");
+    });
+    el.navBackdrop.addEventListener("click", closeMobileNav);
+
+    // Explore sub-tabs
+    document.querySelectorAll("[data-explore-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => switchExploreMode(btn.dataset.exploreMode));
+    });
+
+    // Bottom-center floating AI dock: expands into AI menu on submit or Shift+focus/typing
+    el.aiDockForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = el.aiDockInput.value.trim();
+      el.aiDockInput.value = "";
+      switchView("ai");
+      if (q) {
+        await AiPanel.submitQuestion(q);
+      }
+    });
+
+    // Also smoothly enter the AI workspace as soon as user starts typing in the dock
+    el.aiDockInput.addEventListener("input", () => {
+      const val = el.aiDockInput.value;
+      if (val.length > 0 && currentView !== "ai") {
+        el.aiDockInput.value = "";
+        switchView("ai");
+        const mainInput = document.getElementById("aiChatInput");
+        if (mainInput) {
+          mainInput.value = val;
+          mainInput.focus();
+        }
+      }
+    });
+
+    document.getElementById("zoomSumbarBtn").addEventListener("click", () => MapController.focusSumbar());
+    document.getElementById("zoomIndoBtn").addEventListener("click", () => MapController.focusIndonesia());
+
     [el.search, el.province, el.category, el.status].forEach((input) => {
-      input.addEventListener("input", refreshSources);
-      input.addEventListener("change", refreshSources);
+      input.addEventListener("input", () => refreshSources(false));
+      input.addEventListener("change", () => refreshSources(false));
     });
 
     el.confSlider.addEventListener("input", () => {
@@ -182,51 +387,70 @@
       el.iouVal.textContent = parseFloat(el.iouSlider.value).toFixed(2);
     });
 
-    el.mobileBackBtn.addEventListener("click", () => {
-      el.videoPanel.classList.remove("mobile-sheet-open");
+    el.startBtn.addEventListener("click", () => {
+      if (selectedSource) openSourceInModelView(selectedSource, true);
+      else showToast("Pilih kamera terlebih dahulu dari Jelajahi Kamera", "warn");
     });
 
-    el.startBtn.addEventListener("click", () => {
-      if (selectedSource) startSelectedSource(selectedSource);
+    el.watchHlsBtn.addEventListener("click", () => {
+      if (selectedSource && selectedSource.resolved_stream_url) {
+        Api.stopStream().catch(() => {});
+        openSourceInModelView(selectedSource, false);
+      } else if (selectedSource) {
+        Api.resolveSource(selectedSource.id).then((res) => {
+          if (res.resolved_url) {
+            selectedSource.resolved_stream_url = res.resolved_url;
+            openSourceInModelView(selectedSource, false);
+          } else {
+            showToast(res.message || "HLS tidak tersedia", "warn");
+          }
+        });
+      }
     });
 
     el.stopBtn.addEventListener("click", async () => {
       await Api.stopStream();
       PlayerController.reset();
-      setStatusBadge("Disconnected");
-      await refreshSources();
+      setStatusPill(el.connBadge, "Disconnected");
+      await refreshSources(false);
     });
 
     el.reconnectBtn.addEventListener("click", async () => {
       const res = await Api.reconnectStream();
-      setStatusBadge(res.status || "Disconnected");
+      setStatusPill(el.connBadge, res.status || "Disconnected");
       if (res.reconnected) PlayerController.showBackendMjpeg();
     });
+
+    el.syncSumbarBtn.addEventListener("click", () => runSyncSumbar(false));
 
     el.checkAllBtn.addEventListener("click", async () => {
       el.checkAllBtn.disabled = true;
       el.checkAllBtn.textContent = "Checking...";
       try {
         await Api.checkAllSources();
-        await refreshSources();
+        await refreshSources(true);
+        showToast("Pemeriksaan semua portal selesai", "ok");
+      } catch (err) {
+        showToast(`Gagal memeriksa portal: ${err.message}`, "err");
       } finally {
         el.checkAllBtn.disabled = false;
-        el.checkAllBtn.textContent = "Check All Portals";
+        el.checkAllBtn.textContent = "Check Portals";
       }
     });
 
     el.applyConfigBtn.addEventListener("click", async () => {
       await Api.updateDetectionConfig(currentDetectionCfg());
+      showToast("Konfigurasi model diterapkan", "ok");
     });
 
     el.exportCsvBtn.addEventListener("click", async () => {
       const res = await Api.exportCsv(el.expNameInput.value || "baseline");
-      alert(res.exported ? `Exported: ${res.file}` : res.message);
+      showToast(res.exported ? `CSV diekspor: ${res.file}` : res.message, res.exported ? "ok" : "warn");
     });
 
     el.saveLogBtn.addEventListener("click", async () => {
       const res = await Api.saveExperimentLog(el.expNameInput.value || "baseline");
-      alert(res.saved ? `Saved: ${res.file}` : res.message);
+      showToast(res.saved ? `Log disimpan: ${res.file}` : res.message, res.saved ? "ok" : "warn");
     });
 
     // Add Source modal
@@ -246,7 +470,8 @@
       });
       el.addSourceForm.reset();
       el.addSourceModal.close();
-      await refreshSources();
+      await refreshSources(true);
+      showToast("Sumber CCTV baru ditambahkan", "ok");
     });
 
     // Manual Input modal
@@ -258,26 +483,34 @@
       const sourceType = document.getElementById("manualType").value;
       const manualValue = document.getElementById("manualValue").value;
       el.manualModal.close();
-      el.videoPanel.classList.add("mobile-sheet-open");
+      switchView("model");
       const res = await Api.startStream({
         source_type: sourceType,
         manual_value: manualValue,
         ...currentDetectionCfg(),
       });
-      setStatusBadge(res.status || "Disconnected");
+      setStatusPill(el.connBadge, res.status || "Disconnected");
       if (res.started) {
         PlayerController.showBackendMjpeg();
       } else {
-        PlayerController.showUnresolved(res.message || "Unable to open manual source.", null);
+        PlayerController.showUnresolved(res.message || "Gagal membuka sumber manual.", null);
       }
     });
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
-    MapController.init("map", startSelectedSource);
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    MapController.init("map", (src) => openSourceInModelView(src, false));
+    MultiView.init((src) => openSourceInModelView(src, true));
+    AiPanel.init();
     wireEvents();
-    await refreshSources();
+
+    await refreshSources(true);
     await pollStatus();
-    setInterval(pollStatus, 1000);
+    setInterval(pollStatus, 1500);
+
+    runSyncSumbar(true);
   });
 })();

@@ -21,6 +21,7 @@ def create_app() -> FastAPI:
     async def lifespan(_app: FastAPI):
         yield
         state.stop_active()
+        await state.close_async()
 
     app = FastAPI(
         title="CCTV Vision — Nationwide Public CCTV Monitoring Platform",

@@ -5,22 +5,28 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote, urljoin, urlparse
 
 import cv2
+import httpx
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from backend.app.config import AppSettings, ExperimentConfig
+from backend.app.core.explainable_ai import analyze_traffic_state, answer_user_question
 from backend.app.core.frame_processor import FrameProcessor, ProcessedFrameOutput
 from backend.app.core.performance_monitor import PerformanceMonitor
 from backend.app.core.source_registry import SourceRegistry
 from backend.app.core.stream_manager import SourceInputType, StreamManager, VideoSourceInput
-from backend.app.core.stream_resolver import StreamResolver
+from backend.app.core.stream_resolver import USER_AGENT, StreamResolver
+from backend.app.core.sumbar_sync import sync_sumbar_sources
 from backend.app.core.video_reader import VideoReader
+from backend.app.core.weather_bmkg import fetch_all_sumbar_weather, fetch_bmkg_weather
 from backend.app.detection.detector import UltralyticsDetector
 from backend.app.detection.model_manager import ModelManager
 from backend.app.detection.vehicle_counter import FrameCountSummary, VehicleCounter
 from backend.app.models import (
+    AIChatRequest,
     CCTVSource,
     CCTVSourceCreate,
     DetectionConfigUpdate,
@@ -85,6 +91,45 @@ class AppStateManager:
             "model_weights": settings.model_name,
             "device": settings.device,
         }
+        # Shared async HTTP client for fast, pooled HLS proxy requests
+        self._proxy_client: Optional[httpx.AsyncClient] = None
+
+    def get_proxy_client(self) -> httpx.AsyncClient:
+        if self._proxy_client is None or self._proxy_client.is_closed:
+            self._proxy_client = httpx.AsyncClient(
+                timeout=12.0,
+                headers={"User-Agent": USER_AGENT},
+                follow_redirects=True,
+                limits=httpx.Limits(max_connections=40, max_keepalive_connections=20),
+            )
+        return self._proxy_client
+
+    async def close_async(self) -> None:
+        if self._proxy_client is not None and not self._proxy_client.is_closed:
+            await self._proxy_client.aclose()
+            self._proxy_client = None
+
+    def is_allowed_hls_host(self, url: str) -> bool:
+        """Restrict HLS proxy strictly to public hosts present in the source registry."""
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        host = parsed.hostname.lower()
+        allowed_hosts = {
+            "streamcctv.padang.go.id",
+            "hls.bukittinggikota.go.id",
+            "cctv.bukittinggikota.go.id",
+            "cctv.solokkota.go.id",
+            "kominfo.solokkota.go.id",
+            "live.pesisirselatankab.go.id",
+            "cctv.pesisirselatankab.go.id",
+        }
+        for src in self.registry.list_all():
+            for candidate in (src.portal_url, src.resolved_stream_url or ""):
+                h = urlparse(candidate).hostname
+                if h:
+                    allowed_hosts.add(h.lower())
+        return host in allowed_hosts
 
     def stop_active(self) -> None:
         self.is_streaming = False
@@ -151,6 +196,82 @@ def create_router(state: AppStateManager) -> APIRouter:
             last_error="" if res.resolution_type != StreamResolutionType.UNRESOLVED else res.message,
         )
         return res
+
+    @router.post("/sources/sync-sumbar")
+    async def sync_sumbar(persist: bool = Query(default=False)) -> Dict[str, Any]:
+        """Discover all currently open public Sumatera Barat CCTV streams concurrently."""
+        return await sync_sumbar_sources(state.registry, timeout_sec=12.0, persist=persist)
+
+    @router.get("/stream/hls-proxy")
+    async def hls_proxy(url: str = Query(..., min_length=8)) -> Response:
+        """CORS-safe HLS playlist/segment proxy restricted to registered public CCTV hosts."""
+        if not state.is_allowed_hls_host(url):
+            raise HTTPException(
+                status_code=403,
+                detail="Proxy target host is not in the registered public CCTV allowlist.",
+            )
+
+        client = state.get_proxy_client()
+        try:
+            upstream = await client.get(url)
+        except httpx.TimeoutException:
+            raise HTTPException(status_code=504, detail="Upstream CCTV stream timed out.")
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Upstream error: {exc}")
+
+        if upstream.status_code >= 400:
+            raise HTTPException(
+                status_code=upstream.status_code,
+                detail=f"Upstream CCTV returned HTTP {upstream.status_code}.",
+            )
+
+        content_type = upstream.headers.get("content-type", "")
+        is_m3u8 = (
+            ".m3u8" in url.lower()
+            or "mpegurl" in content_type.lower()
+            or upstream.text.lstrip().startswith("#EXTM3U")
+        )
+
+        if is_m3u8:
+            base_url = str(upstream.url)
+            rewritten_lines: List[str] = []
+            for raw_line in upstream.text.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    rewritten_lines.append("")
+                elif line.startswith("#"):
+                    # Rewrite URI="..." attributes inside tags like #EXT-X-MAP or #EXT-X-KEY
+                    if 'URI="' in line:
+                        import re as _re
+
+                        def _rep(match: Any) -> str:
+                            abs_u = urljoin(base_url, match.group(1))
+                            return f'URI="/api/stream/hls-proxy?url={quote(abs_u, safe="")}"'
+
+                        line = _re.sub(r'URI="([^"]+)"', _rep, line)
+                    rewritten_lines.append(line)
+                else:
+                    abs_url = urljoin(base_url, line)
+                    rewritten_lines.append(
+                        f"/api/stream/hls-proxy?url={quote(abs_url, safe='')}"
+                    )
+            return Response(
+                content="\n".join(rewritten_lines),
+                media_type="application/vnd.apple.mpegurl",
+                headers={
+                    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                    "Access-Control-Allow-Origin": "*",
+                },
+            )
+
+        return Response(
+            content=upstream.content,
+            media_type=content_type or "video/mp2t",
+            headers={
+                "Cache-Control": "no-cache, max-age=2",
+                "Access-Control-Allow-Origin": "*",
+            },
+        )
 
     @router.post("/sources/check-all")
     async def check_all_sources() -> Dict[str, Any]:
@@ -429,6 +550,68 @@ def create_router(state: AppStateManager) -> APIRouter:
             detection_config=state.detection_config,
             registry_summary=state.registry.summary(),
             logs=logs,
+        )
+
+    @router.get("/weather")
+    async def get_weather(city: Optional[str] = Query(default=None)) -> Dict[str, Any]:
+        """Fetch live BMKG weather forecast for one Sumbar city or all 4 supported cities."""
+        if city:
+            data = await fetch_bmkg_weather(city)
+            return {"mode": "single", "weather": data}
+        items = await fetch_all_sumbar_weather()
+        return {"mode": "all", "cities": items}
+
+    @router.get("/ai/explain")
+    async def ai_explain(city: Optional[str] = Query(default=None)) -> Dict[str, Any]:
+        """Return live Explainable AI traffic congestion analysis + BMKG weather context."""
+        last_out = state.last_output
+        counts = (
+            last_out.count_summary.counts_by_class if last_out else {}
+        )
+        total_det = (
+            last_out.count_summary.total_detections_in_frame if last_out else 0
+        )
+        src_city = city
+        if not src_city and state.active_source_id:
+            src_obj = state.registry.get(state.active_source_id)
+            if src_obj:
+                src_city = src_obj.city
+        weather = await fetch_bmkg_weather(src_city or "Kota Padang")
+        xai = analyze_traffic_state(
+            counts_by_class=counts,
+            total_detections=total_det,
+            is_streaming=state.is_streaming,
+            source_name=state.active_source_name,
+            weather=weather,
+        )
+        return {"xai": xai, "weather": weather}
+
+    @router.post("/ai/chat")
+    async def ai_chat(req: AIChatRequest) -> Dict[str, Any]:
+        """Explainable AI Q&A grounded in live detections, BMKG weather, and model health."""
+        last_out = state.last_output
+        counts = (
+            last_out.count_summary.counts_by_class if last_out else {}
+        )
+        total_det = (
+            last_out.count_summary.total_detections_in_frame if last_out else 0
+        )
+        perf = last_out.performance.to_dict() if last_out else None
+        src_city = req.city
+        if not src_city and state.active_source_id:
+            src_obj = state.registry.get(state.active_source_id)
+            if src_obj:
+                src_city = src_obj.city
+        return await answer_user_question(
+            req.question,
+            is_streaming=state.is_streaming,
+            source_name=state.active_source_name,
+            source_city=src_city,
+            counts_by_class=counts,
+            total_detections=total_det,
+            performance=perf,
+            detection_config=state.detection_config,
+            registry_summary=state.registry.summary(),
         )
 
     @router.post("/experiments/export-csv")

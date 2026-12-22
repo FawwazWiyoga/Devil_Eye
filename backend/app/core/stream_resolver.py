@@ -284,7 +284,10 @@ class SolokPortalAdapter(BasePortalAdapter):
         extra_params: Optional[Dict[str, Any]] = None,
         source_id: Optional[str] = None,
     ) -> ResolvedStreamResponse:
-        target_code = (extra_params or {}).get("kode_cctv", "SRY01")
+        params = extra_params or {}
+        target_id = str(params.get("id_sub", "")).strip()
+        target_name = str(params.get("nama_sub_cctv", "")).strip().lower()
+        target_code = str(params.get("kode_cctv", "SRY01")).strip()
         try:
             resp = await client.get(portal_url, follow_redirects=True)
         except Exception as exc:
@@ -316,17 +319,32 @@ class SolokPortalAdapter(BasePortalAdapter):
                 items = json.loads(m.group(1))
                 chosen = None
                 for cam in items:
-                    if cam.get("kode_cctv") == target_code and str(cam.get("url_cctv", "")).strip():
+                    url = str(cam.get("url_sub_cctv") or cam.get("url_cctv") or "").strip()
+                    if not url:
+                        continue
+                    if target_id and str(cam.get("id_sub", "")).strip() == target_id:
                         chosen = cam
                         break
-                if chosen is None:
-                    # Fallback to first active camera in the public directory if target_code is offline/removed
+                    if target_name and str(cam.get("nama_sub_cctv", "")).strip().lower() == target_name:
+                        chosen = cam
+                        break
+                    if target_code and str(cam.get("kode_cctv", "")).strip() == target_code:
+                        chosen = cam
+                        break
+                if chosen is None and target_code == "SRY01":
                     for cam in items:
-                        if str(cam.get("url_cctv", "")).strip():
+                        if "surya 1" in str(cam.get("nama_sub_cctv", "")).lower():
+                            chosen = cam
+                            break
+                if chosen is None:
+                    for cam in items:
+                        url = str(cam.get("url_sub_cctv") or cam.get("url_cctv") or "").strip()
+                        if url:
                             chosen = cam
                             break
                 if chosen is not None:
-                    stream_url = str(chosen.get("url_cctv", "")).strip()
+                    stream_url = str(chosen.get("url_sub_cctv") or chosen.get("url_cctv") or "").strip()
+                    label = chosen.get("nama_sub_cctv") or chosen.get("judul_cctv") or target_code
                     return ResolvedStreamResponse(
                         source_id=source_id,
                         portal_url=portal_url,
@@ -335,10 +353,7 @@ class SolokPortalAdapter(BasePortalAdapter):
                         adapter_used=self.name,
                         http_status=resp.status_code,
                         reachable=True,
-                        message=(
-                            f"Resolved {chosen.get('judul_cctv', target_code)} "
-                            f"({chosen.get('kode_cctv', '')}) HLS stream."
-                        ),
+                        message=f"Resolved Kota Solok HLS stream: {label}.",
                         checked_at_utc=_now_utc_iso(),
                     )
             except Exception as exc:
@@ -346,6 +361,302 @@ class SolokPortalAdapter(BasePortalAdapter):
 
         return await GenericPortalAdapter().resolve(
             portal_url, client, extra_params=extra_params, source_id=source_id
+        )
+
+
+_PADANG_CAM_RE = re.compile(
+    r"source\s+src=\"(https://streamcctv\.padang\.go\.id:3000/stream/[^\"]+\.m3u8)\".*?"
+    r"getElementById\('stream-name'\)\.innerHTML\s*=\s*'([^']+)'",
+    re.S,
+)
+
+
+class PadangPortalAdapter(BasePortalAdapter):
+    """Adapter for Diskominfo Kota Padang (streamcctv.padang.go.id)."""
+
+    name = "padang"
+
+    async def resolve(
+        self,
+        portal_url: str,
+        client: httpx.AsyncClient,
+        extra_params: Optional[Dict[str, Any]] = None,
+        source_id: Optional[str] = None,
+    ) -> ResolvedStreamResponse:
+        params = extra_params or {}
+        target_index = params.get("camera_index")
+        target_name = str(params.get("camera_name", "")).strip().lower()
+        target_stream_key = str(params.get("stream_key", "")).strip()
+
+        try:
+            resp = await client.get(portal_url, follow_redirects=True)
+        except Exception as exc:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                reachable=False,
+                message=f"Kota Padang portal unreachable: {exc}",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        if resp.status_code >= 400:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                http_status=resp.status_code,
+                reachable=False,
+                message=f"Kota Padang portal returned HTTP {resp.status_code}.",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        matches = _PADANG_CAM_RE.findall(resp.text)
+        if not matches:
+            return await GenericPortalAdapter().resolve(
+                portal_url, client, extra_params=extra_params, source_id=source_id
+            )
+
+        chosen = None
+        if target_stream_key:
+            for url, name in matches:
+                if target_stream_key in url:
+                    chosen = (url, name)
+                    break
+        if chosen is None and target_index is not None:
+            try:
+                idx = int(target_index)
+                if 0 <= idx < len(matches):
+                    chosen = matches[idx]
+            except (TypeError, ValueError):
+                pass
+        if chosen is None and target_name:
+            for url, name in matches:
+                if target_name in name.lower():
+                    chosen = (url, name)
+                    break
+        if chosen is None:
+            chosen = matches[0]
+
+        stream_url, cam_name = chosen
+        return ResolvedStreamResponse(
+            source_id=source_id,
+            portal_url=portal_url,
+            resolution_type=StreamResolutionType.HLS,
+            resolved_url=stream_url,
+            adapter_used=self.name,
+            http_status=resp.status_code,
+            reachable=True,
+            message=f"Resolved Kota Padang HLS-LL stream: {cam_name}.",
+            checked_at_utc=_now_utc_iso(),
+        )
+
+
+class BukittinggiPortalAdapter(BasePortalAdapter):
+    """Adapter for Diskominfo Kota Bukittinggi public JSON API."""
+
+    name = "bukittinggi"
+    API_URL = "https://hls.bukittinggikota.go.id/api/get-list-camera"
+
+    async def resolve(
+        self,
+        portal_url: str,
+        client: httpx.AsyncClient,
+        extra_params: Optional[Dict[str, Any]] = None,
+        source_id: Optional[str] = None,
+    ) -> ResolvedStreamResponse:
+        params = extra_params or {}
+        target_loc_id = str(params.get("location_id", "")).strip()
+        target_cam_name = str(params.get("camera_name", "")).strip().lower()
+        api_url = str(params.get("api_url") or self.API_URL)
+
+        try:
+            resp = await client.get(api_url, follow_redirects=True)
+        except Exception as exc:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                reachable=False,
+                message=f"Bukittinggi API unreachable: {exc}",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        if resp.status_code >= 400:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                http_status=resp.status_code,
+                reachable=False,
+                message=f"Bukittinggi API returned HTTP {resp.status_code}.",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        try:
+            locations = resp.json()
+        except Exception as exc:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                http_status=resp.status_code,
+                reachable=True,
+                message=f"Invalid Bukittinggi JSON payload: {exc}",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        chosen_url = None
+        chosen_label = ""
+        fallback = None
+
+        if isinstance(locations, list):
+            for loc in locations:
+                loc_id = str(loc.get("id", "")).strip()
+                loc_name = str(loc.get("nama_lokasi", "")).strip()
+                for cam in loc.get("listCamera") or []:
+                    s_url = str(cam.get("stream_url", "")).strip()
+                    if not s_url:
+                        continue
+                    c_name = str(cam.get("nama_kamera", "")).strip()
+                    label = f"{loc_name} {c_name}".strip()
+                    if fallback is None:
+                        fallback = (s_url, label)
+                    if target_loc_id and loc_id == target_loc_id:
+                        if not target_cam_name or target_cam_name == c_name.lower():
+                            chosen_url = s_url
+                            chosen_label = label
+                            break
+                if chosen_url:
+                    break
+
+        if not chosen_url and fallback:
+            chosen_url, chosen_label = fallback
+
+        if not chosen_url:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                http_status=resp.status_code,
+                reachable=True,
+                message="No playable HLS camera found in Bukittinggi API response.",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        return ResolvedStreamResponse(
+            source_id=source_id,
+            portal_url=portal_url,
+            resolution_type=StreamResolutionType.HLS,
+            resolved_url=chosen_url,
+            adapter_used=self.name,
+            http_status=resp.status_code,
+            reachable=True,
+            message=f"Resolved Bukittinggi HLS stream: {chosen_label}.",
+            checked_at_utc=_now_utc_iso(),
+        )
+
+
+class PesisirSelatanPortalAdapter(BasePortalAdapter):
+    """Adapter for CCTV Command Center Kab. Pesisir Selatan public JSON API."""
+
+    name = "pesisir_selatan"
+    API_URL = "https://cctv.pesisirselatankab.go.id/api.php?action=get_cameras"
+
+    async def resolve(
+        self,
+        portal_url: str,
+        client: httpx.AsyncClient,
+        extra_params: Optional[Dict[str, Any]] = None,
+        source_id: Optional[str] = None,
+    ) -> ResolvedStreamResponse:
+        params = extra_params or {}
+        target_id = str(params.get("camera_id", "")).strip()
+        api_url = str(params.get("api_url") or self.API_URL)
+
+        try:
+            resp = await client.get(api_url, follow_redirects=True)
+        except Exception as exc:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                reachable=False,
+                message=f"Pesisir Selatan API unreachable: {exc}",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        if resp.status_code >= 400:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                http_status=resp.status_code,
+                reachable=False,
+                message=f"Pesisir Selatan API returned HTTP {resp.status_code}.",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        try:
+            data = resp.json()
+            cameras = data.get("cameras", []) if isinstance(data, dict) else []
+        except Exception as exc:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                http_status=resp.status_code,
+                reachable=True,
+                message=f"Invalid Pesisir Selatan JSON payload: {exc}",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        chosen = None
+        for cam in cameras:
+            url = str(cam.get("streamUrl", "")).strip()
+            if not url:
+                continue
+            if target_id and str(cam.get("id", "")).strip() == target_id:
+                chosen = cam
+                break
+            if chosen is None:
+                chosen = cam
+
+        if chosen is None:
+            return ResolvedStreamResponse(
+                source_id=source_id,
+                portal_url=portal_url,
+                resolution_type=StreamResolutionType.UNRESOLVED,
+                adapter_used=self.name,
+                http_status=resp.status_code,
+                reachable=True,
+                message="No playable HLS camera found in Pesisir Selatan API response.",
+                checked_at_utc=_now_utc_iso(),
+            )
+
+        stream_url = str(chosen.get("streamUrl", "")).strip()
+        if stream_url.startswith("http://"):
+            stream_url = "https://" + stream_url[7:]
+
+        return ResolvedStreamResponse(
+            source_id=source_id,
+            portal_url=portal_url,
+            resolution_type=StreamResolutionType.HLS,
+            resolved_url=stream_url,
+            adapter_used=self.name,
+            http_status=resp.status_code,
+            reachable=True,
+            message=f"Resolved Pesisir Selatan HLS stream: {chosen.get('name', target_id)}.",
+            checked_at_utc=_now_utc_iso(),
         )
 
 
@@ -410,6 +721,9 @@ class StreamResolver:
         self.adapters: Dict[str, BasePortalAdapter] = {
             "generic": GenericPortalAdapter(),
             "solok": SolokPortalAdapter(),
+            "padang": PadangPortalAdapter(),
+            "bukittinggi": BukittinggiPortalAdapter(),
+            "pesisir_selatan": PesisirSelatanPortalAdapter(),
             "lewatmana": LewatmanaAdapter(),
             "bpjt": BPJTAdapter(),
         }

@@ -126,6 +126,42 @@
     "notes": "West Sumatra regional capital ATCS portal"
   },
   {
+    "id": "diskominfo-padang-portal",
+    "name": "CCTV Kota Padang (Diskominfo)",
+    "city": "Kota Padang",
+    "province": "Sumatera Barat",
+    "category": "atcs_kota",
+    "portal_url": "https://streamcctv.padang.go.id",
+    "latitude": -0.9271,
+    "longitude": 100.3872,
+    "adapter": "padang",
+    "notes": "Official Diskominfo Kota Padang public CCTV portal (HLS-LL). Sync Sumbar to load all cameras."
+  },
+  {
+    "id": "diskominfo-bukittinggi-portal",
+    "name": "CCTV Kota Bukittinggi (Diskominfo)",
+    "city": "Kota Bukittinggi",
+    "province": "Sumatera Barat",
+    "category": "atcs_kota",
+    "portal_url": "https://cctv.bukittinggikota.go.id",
+    "latitude": -0.3055,
+    "longitude": 100.3692,
+    "adapter": "bukittinggi",
+    "notes": "Official Diskominfo Kota Bukittinggi public CCTV portal (HLS). Sync Sumbar to load all cameras."
+  },
+  {
+    "id": "pesisir-selatan-portal",
+    "name": "CCTV Command Center Pesisir Selatan",
+    "city": "Kab. Pesisir Selatan",
+    "province": "Sumatera Barat",
+    "category": "atcs_kota",
+    "portal_url": "https://cctv.pesisirselatankab.go.id",
+    "latitude": -1.3517,
+    "longitude": 100.5668,
+    "adapter": "pesisir_selatan",
+    "notes": "Official CCTV Command Center Kab. Pesisir Selatan (HLS). Sync Sumbar to load all cameras."
+  },
+  {
     "id": "diskominfo-solok-sry01",
     "name": "CCTV Area Publik Kota Solok (Simpang Surya 1)",
     "city": "Kota Solok",

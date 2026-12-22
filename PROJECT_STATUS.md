@@ -1,56 +1,39 @@
-# PROJECT STATUS — CCTV Vision (v2)
+# PROJECT STATUS — CCTV Vision (v2.2)
 
-**Last Updated**: 2026-12-18
-**Current Development Phase**: v2 Architecture Complete (Registry + Resolver + FastAPI + Responsive Map-First Dashboard)
+**Last Updated**: 2026-12-22
+**Current Development Phase**: v2.2 — Left Sidebar Navigation, Explainable AI, BMKG Weather & Floating AI Dock
 
 ---
 
 ## 1. Completed Features
 
-- **Backend (`backend/app/`)**:
-  - `source_registry.py` + `data/sources.json`: 13 seeded public Indonesian CCTV portals, filterable by province/city/category/status and extensible via UI/API without code changes.
-  - `stream_resolver.py`: Pluggable adapters (`generic`, `solok`, `lewatmana`, `bpjt`) with per-host rate limiting, timeouts, and honest classification (`hls`, `mjpeg`, `iframe_embed`, `direct`, `unresolved`).
-  - `stream_manager.py`, `video_reader.py`, `frame_processor.py`, `performance_monitor.py`: Unified connection lifecycle, low-latency latest-frame capture, controlled frame skipping, telemetry, and CSV/JSON experiment export.
-  - `detection/`: `ModelManager`, `UltralyticsDetector` (YOLO/RT-DETR), and per-frame `VehicleCounter`.
-  - `api/routes.py` & `main.py`: FastAPI REST + MJPEG endpoints serving `frontend/` at `/`.
-- **Frontend (`frontend/`)**:
-  - Responsive dark-themed HTML5/CSS3/vanilla JS dashboard with Leaflet.js + MarkerCluster Indonesia map, filter bar, mobile sheet view, MJPEG/HLS/iframe player, unresolved portal fallback button, detection config, metrics, counts, and live logs.
+- **Explainable AI & BMKG Weather (`backend/app/core/`)**:
+  - `weather_bmkg.py`: Fetches live public weather forecasts from BMKG (`https://api.bmkg.go.id/publik/prakiraan-cuaca`) with 5-minute caching for 4 Sumatera Barat cities: Kota Padang (`13.71.01.1001`), Kota Bukittinggi (`13.75.01.1001`), Kota Solok (`13.72.01.1001`), Kab. Pesisir Selatan (`13.01.02.2001`).
+  - `explainable_ai.py`: Transparent rule-based traffic congestion analyzer (`Lancar` / `Padat` / `Macet`) using weighted PCU object scoring (`bus/truck ×2.5, car ×1.0, motorcycle ×0.4, bicycle ×0.3, person ×0.1`) plus BMKG weather risk adjustment. Grounded Q&A engine answers questions in Indonesian without external paid API keys or fabricated metrics.
+  - New API endpoints in `api/routes.py`: `GET /api/weather`, `GET /api/ai/explain`, `POST /api/ai/chat`.
+- **Major UI Revision (`frontend/`)**:
+  - **Left Sidebar Navigation** (`layout.css`, `index.html`): Responsive drawer on mobile with 3 clear sections:
+    1. **Jelajahi Kamera** — Multi-View Sumbar wall (`1×1`, `2×2`, `3×3`, `4×4`) + Peta Sebaran Leaflet toggle.
+    2. **AI** — Explainable AI chat workspace, live congestion score breakdown card, BMKG weather grid, and quick prompt chips.
+    3. **Pemantauan Kondisi Model** — Active AI inspection stage, YOLO/RT-DETR configuration, real-time FPS/latency/CPU/RAM telemetry, per-frame detection breakdown, CSV/JSON export, registry table, and system logs.
+  - **Floating Bottom-Center AI Dock**: Always accessible at bottom-center; typing or submitting smoothly expands and navigates straight into the **AI** view.
 
 ---
 
-## 2. Registry Coverage Snapshot (Live Probe 2026-12-18)
+## 2. Verification Results (2026-12-22)
 
-Seeded portals tested: **13**
-- **Resolved (`hls`, HTTP 200)**: **1** (`diskominfo-solok-sry01` — *CCTV Area Publik Kota Solok / Simpang Surya 1* via `solok` adapter).
-- **Reachable (HTTP 200) but `unresolved` (dynamic JS / requires `id_ruas` or map selection)**: **7** (`jakarta-smart-city`, `lewatmana-national`, `bpjt-toll-cctv`, `binamarga-pu-tol`, `atcs-bandung-pelindung`, `atcs-dishub-bandung`, `cctv-kanjeng-gresik`).
-- **Unreachable**: **5** (`atcs-dki-jakarta` SSL self-signed cert, `kemenhub-mudik` HTTP 404, `atcs-kota-cirebon` HTTP 404, `atcs-kota-padang` timeout, `cctv-kota-yogyakarta` DNS failure).
-- **Seed resolver success rate**: **1 / 13 (7.7%)** — reported honestly without fabrication.
-
----
-
-## 3. Test Results
-
-- `.\.venv\Scripts\python.exe -m pytest backend/tests -v`: **13 passed in 6.62s**
-  - `test_api.py` (1), `test_detector.py` (3), `test_source_registry.py` (2), `test_stream_manager.py` (3), `test_stream_resolver.py` (3), `test_video_reader.py` (1).
-- Live Uvicorn startup check (`uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`):
-  - `GET /api/health` -> `200 OK` (`status=ok`, `total_registered=13`)
-  - `GET /` -> `200 OK`
+- `.\.venv\Scripts\python.exe -m pytest backend/tests -v`: **13 passed in 4.03s**
+- `GET /api/weather`: **HTTP 200** — 4/4 Sumatera Barat cities live from BMKG (`Kota Padang`, `Kota Bukittinggi`, `Kota Solok`, `Kab. Pesisir Selatan`)
+- `GET /api/ai/explain`: **HTTP 200** — honest `Belum Ada Data` state when no AI inspection stream is active
+- `POST /api/ai/chat`: **HTTP 200** — returns combined XAI reasoning + BMKG forecast
+- XAI congestion unit check (`car=8, motorcycle=10, bus=1, truck=1, person=4`, rain): `Macet` (`score=17.7`)
 
 ---
 
-## 4. Known Limitations
+## 3. How to Run
 
-- Many regional ATCS portals load streams dynamically via client-side JavaScript or WebSockets and therefore remain honestly marked `unresolved` with a direct link to the official portal.
-- Host machine runs on CPU (`nvidia-smi` not available), so YOLO inference runs on CPU.
-- Per-frame counting only; unique vehicle counting requires multi-object tracking in a later thesis phase.
-
----
-
-## 5. Next Steps
-
-1. Run the server:
-   ```powershell
-   .\.venv\Scripts\Activate.ps1
-   uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
-   ```
-2. Open `http://localhost:8000`, click the **Kota Solok** marker (`Simpang Surya 1`) on the map to verify live HLS + YOLO detection, and test **Check All Portals** and responsive widths.
+*(Use `python -m uvicorn` if the `.venv` folder was moved/renamed):*
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
+```
+Open `http://localhost:8000`.

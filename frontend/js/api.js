@@ -33,6 +33,12 @@ const Api = (() => {
     });
   }
 
+  function syncSumbar(persist = false) {
+    return requestJson(`/api/sources/sync-sumbar?persist=${persist}`, {
+      method: "POST",
+    });
+  }
+
   function checkAllSources() {
     return requestJson("/api/sources/check-all", { method: "POST" });
   }
@@ -75,10 +81,32 @@ const Api = (() => {
     });
   }
 
+  function hlsProxyUrl(rawUrl) {
+    return `/api/stream/hls-proxy?url=${encodeURIComponent(rawUrl)}`;
+  }
+
+  function getWeather(city = "") {
+    const qs = city ? `?city=${encodeURIComponent(city)}` : "";
+    return requestJson(`/api/weather${qs}`);
+  }
+
+  function getAiExplain(city = "") {
+    const qs = city ? `?city=${encodeURIComponent(city)}` : "";
+    return requestJson(`/api/ai/explain${qs}`);
+  }
+
+  function askAi(question, city = null) {
+    return requestJson("/api/ai/chat", {
+      method: "POST",
+      body: JSON.stringify({ question, city }),
+    });
+  }
+
   return {
     getSources,
     addSource,
     resolveSource,
+    syncSumbar,
     checkAllSources,
     startStream,
     stopStream,
@@ -87,5 +115,9 @@ const Api = (() => {
     getStatus,
     exportCsv,
     saveExperimentLog,
+    hlsProxyUrl,
+    getWeather,
+    getAiExplain,
+    askAi,
   };
 })();
