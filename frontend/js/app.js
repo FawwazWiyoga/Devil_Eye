@@ -127,6 +127,8 @@
 
     if (isAi) {
       AiPanel.onOpen();
+    } else if (viewId === "model") {
+      refreshHistoryTable();
     }
   }
 
@@ -316,6 +318,15 @@
       document.getElementById("cBicycle").textContent = byCls.bicycle ?? 0;
       document.getElementById("cPerson").textContent = byCls.person ?? 0;
 
+      const ts = st.tracker_stats || {};
+      const elU = document.getElementById("tUnique");
+      if (elU) {
+        elU.textContent = ts.unique_vehicles_total ?? 0;
+        document.getElementById("tActive").textContent = ts.active_tracks ?? 0;
+        document.getElementById("tSpeed").textContent = `${Number(ts.avg_speed_px_s || 0).toFixed(1)} px/s`;
+        document.getElementById("tMotion").textContent = ts.motion_state || "--";
+      }
+
       document.getElementById("supportedClassesText").textContent =
         st.supported_classes && st.supported_classes.length
           ? `Classes: ${st.supported_classes.join(", ")}`
@@ -331,7 +342,36 @@
     } catch (_) {}
   }
 
+  async function refreshHistoryTable() {
+    const tbody = document.getElementById("historyTableBody");
+    if (!tbody) return;
+    try {
+      const data = await Api.getHistory(20);
+      const rows = data.observations || [];
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-muted);">Belum ada riwayat tersimpan.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows
+        .map(
+          (r) => `
+          <tr>
+            <td class="tabular" style="font-size:0.72rem;color:var(--text-muted);">${String(r.recorded_at_utc || "").replace("T", " ").slice(0, 19)}</td>
+            <td style="font-weight:500;">${r.source_name}</td>
+            <td>${r.city}</td>
+            <td>${r.status}</td>
+            <td class="tabular">${Number(r.density_score || 0).toFixed(1)}</td>
+            <td class="tabular">${r.vehicle_count}</td>
+            <td>${r.weather_desc || "-"}</td>
+          </tr>`
+        )
+        .join("");
+    } catch (_) {}
+  }
+
   function wireEvents() {
+    const histBtn = document.getElementById("refreshHistoryBtn");
+    if (histBtn) histBtn.addEventListener("click", refreshHistoryTable);
     // Left navigation
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.addEventListener("click", () => switchView(btn.dataset.view));
@@ -504,7 +544,10 @@
 
     MapController.init("map", (src) => openSourceInModelView(src, false));
     MultiView.init((src) => openSourceInModelView(src, true));
-    AiPanel.init();
+    AiPanel.init((camMeta) => {
+      const found = allSources.find((s) => s.id === camMeta.id) || camMeta;
+      openSourceInModelView(found, true);
+    });
     wireEvents();
 
     await refreshSources(true);

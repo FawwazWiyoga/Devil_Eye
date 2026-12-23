@@ -126,6 +126,7 @@ class SystemStatusResponse(BaseModel):
     diagnostics: Dict[str, Any] = Field(default_factory=dict)
     performance: Optional[Dict[str, Any]] = None
     counts: Dict[str, Any] = Field(default_factory=dict)
+    tracker_stats: Dict[str, Any] = Field(default_factory=dict)
     supported_classes: List[str] = Field(default_factory=list)
     detection_config: Dict[str, Any] = Field(default_factory=dict)
     registry_summary: Dict[str, Any] = Field(default_factory=dict)

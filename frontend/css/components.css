@@ -846,3 +846,22 @@ dialog.modal::backdrop {
 .xai-bar-fill.warn { background: var(--warn); }
 .xai-bar-fill.err { background: var(--err); }
 .xai-bar-fill.idle { background: var(--idle); }
+
+.chat-snapshot {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  margin-top: 0.6rem;
+  background: var(--bg-video);
+}
+
+.chat-cam-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+  margin-top: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border-subtle);
+}

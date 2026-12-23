@@ -1,39 +1,52 @@
-# PROJECT STATUS — CCTV Vision (v2.2)
+# PROJECT STATUS — CCTV Vision (v3.0)
 
-**Last Updated**: 2026-12-22
-**Current Development Phase**: v2.2 — Left Sidebar Navigation, Explainable AI, BMKG Weather & Floating AI Dock
+**Last Updated**: 2026-12-23
+**Current Development Phase**: v3.0 — Tracking, Visual XAI Heatmap, SQLite History/Prediction, Calibration & Local Ollama Layer
 
 ---
 
 ## 1. Completed Features
 
-- **Explainable AI & BMKG Weather (`backend/app/core/`)**:
-  - `weather_bmkg.py`: Fetches live public weather forecasts from BMKG (`https://api.bmkg.go.id/publik/prakiraan-cuaca`) with 5-minute caching for 4 Sumatera Barat cities: Kota Padang (`13.71.01.1001`), Kota Bukittinggi (`13.75.01.1001`), Kota Solok (`13.72.01.1001`), Kab. Pesisir Selatan (`13.01.02.2001`).
-  - `explainable_ai.py`: Transparent rule-based traffic congestion analyzer (`Lancar` / `Padat` / `Macet`) using weighted PCU object scoring (`bus/truck ×2.5, car ×1.0, motorcycle ×0.4, bicycle ×0.3, person ×0.1`) plus BMKG weather risk adjustment. Grounded Q&A engine answers questions in Indonesian without external paid API keys or fabricated metrics.
-  - New API endpoints in `api/routes.py`: `GET /api/weather`, `GET /api/ai/explain`, `POST /api/ai/chat`.
-- **Major UI Revision (`frontend/`)**:
-  - **Left Sidebar Navigation** (`layout.css`, `index.html`): Responsive drawer on mobile with 3 clear sections:
-    1. **Jelajahi Kamera** — Multi-View Sumbar wall (`1×1`, `2×2`, `3×3`, `4×4`) + Peta Sebaran Leaflet toggle.
-    2. **AI** — Explainable AI chat workspace, live congestion score breakdown card, BMKG weather grid, and quick prompt chips.
-    3. **Pemantauan Kondisi Model** — Active AI inspection stage, YOLO/RT-DETR configuration, real-time FPS/latency/CPU/RAM telemetry, per-frame detection breakdown, CSV/JSON export, registry table, and system logs.
-  - **Floating Bottom-Center AI Dock**: Always accessible at bottom-center; typing or submitting smoothly expands and navigates straight into the **AI** view.
+- **Multi-Object Tracking & Motion (`backend/app/detection/tracker.py`)**:
+  - `LightweightTracker`: Zero-dependency pure-Python IoU + centroid tracker (works cleanly on Python 3.13 without `lap`).
+  - Tracks `unique_vehicles_total`, `active_tracks`, `avg_speed_px_s`, and `motion_state` (`Diam / Tersendat`, `Melambat`, `Mengalir Lancar`), exposed live in `GET /api/status` and **Pemantauan Kondisi Model**.
+- **Visual Explainable AI Heatmap (`backend/app/core/xai_heatmap.py`)**:
+  - Generates a PCU-weighted Gaussian spatial density heatmap overlay (`heatmap_b64`) from live YOLO detections, toggleable inside every AI snapshot chat bubble.
+- **SQLite Time-Series History & Short-Term Prediction (`backend/app/core/history_store.py`)**:
+  - Persists every live AI snapshot observation to `experiments/traffic_history.db`.
+  - Endpoints: `GET /api/history` (records + hourly trend) and `GET /api/history/predict` (15–60 min trend + BMKG weather modifier).
+- **Per-Camera Threshold Calibration (`backend/app/core/explainable_ai.py`)**:
+  - `get_thresholds_for_source()` applies distinct calibration profiles (`area_publik`, `simpang_pasar`, `default`) and always excludes placeholder `-portal` seed entries when individual cameras exist.
+- **Local Ollama Integration (`backend/app/core/ollama_client.py`)**:
+  - Auto-detects local Ollama at `http://127.0.0.1:11434` (`GET /api/ollama/status`).
+  - Strictly grounded prompt: rewrites narrative warmly using ONLY real YOLO, BMKG, and history facts.
+  - Falls back seamlessly to the local grounded narrative engine when Ollama is not installed/running (status pill shown in the AI view).
 
 ---
 
-## 2. Verification Results (2026-12-22)
+## 2. Test Results (2026-12-23)
 
-- `.\.venv\Scripts\python.exe -m pytest backend/tests -v`: **13 passed in 4.03s**
-- `GET /api/weather`: **HTTP 200** — 4/4 Sumatera Barat cities live from BMKG (`Kota Padang`, `Kota Bukittinggi`, `Kota Solok`, `Kab. Pesisir Selatan`)
-- `GET /api/ai/explain`: **HTTP 200** — honest `Belum Ada Data` state when no AI inspection stream is active
-- `POST /api/ai/chat`: **HTTP 200** — returns combined XAI reasoning + BMKG forecast
-- XAI congestion unit check (`car=8, motorcycle=10, bus=1, truck=1, person=4`, rain): `Macet` (`score=17.7`)
+- `.\.venv\Scripts\python.exe -m pytest backend/tests -v`: **19 passed in 3.17s**
+  - Existing tests: 13 passed
+  - New tests (`test_xai_history_tracker.py`): 6 passed (history store + prediction, tracker unique/motion, heatmap overlay, calibration & city matching, Ollama offline fallback, new API smoke tests).
 
 ---
 
-## 3. How to Run
+## 3. Environment Note (Ollama)
 
-*(Use `python -m uvicorn` if the `.venv` folder was moved/renamed):*
+Ollama was **not yet installed** on this machine at verification time. The dashboard works 100% out of the box using the grounded local narrative engine. To activate local LLM narratives automatically:
+
+1. Install Ollama from https://ollama.com/download
+2. Pull a lightweight Indonesian-capable model:
+   ```powershell
+   ollama pull qwen2.5:3b
+   ```
+3. Restart/refresh the dashboard — the **Ollama status pill** in the AI view will automatically turn green (`Ollama: qwen2.5:3b`).
+
+---
+
+## 4. How to Run
+
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
 ```
-Open `http://localhost:8000`.

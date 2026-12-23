@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urljoin, urlparse
@@ -15,6 +16,8 @@ from fastapi.responses import Response, StreamingResponse
 from backend.app.config import AppSettings, ExperimentConfig
 from backend.app.core.explainable_ai import analyze_traffic_state, answer_user_question
 from backend.app.core.frame_processor import FrameProcessor, ProcessedFrameOutput
+from backend.app.core.history_store import TrafficHistoryStore
+from backend.app.core.ollama_client import LocalOllamaClient
 from backend.app.core.performance_monitor import PerformanceMonitor
 from backend.app.core.source_registry import SourceRegistry
 from backend.app.core.stream_manager import SourceInputType, StreamManager, VideoSourceInput
@@ -22,8 +25,10 @@ from backend.app.core.stream_resolver import USER_AGENT, StreamResolver
 from backend.app.core.sumbar_sync import sync_sumbar_sources
 from backend.app.core.video_reader import VideoReader
 from backend.app.core.weather_bmkg import fetch_all_sumbar_weather, fetch_bmkg_weather
+from backend.app.core.xai_heatmap import generate_density_heatmap
 from backend.app.detection.detector import UltralyticsDetector
 from backend.app.detection.model_manager import ModelManager
+from backend.app.detection.tracker import LightweightTracker
 from backend.app.detection.vehicle_counter import FrameCountSummary, VehicleCounter
 from backend.app.models import (
     AIChatRequest,
@@ -65,6 +70,9 @@ class AppStateManager:
             device=settings.device,
         )
         self.counter = VehicleCounter()
+        self.tracker = LightweightTracker()
+        self.history_store = TrafficHistoryStore(settings.experiments_dir / "traffic_history.db")
+        self.ollama_client = LocalOllamaClient()
         self.perf_monitor = PerformanceMonitor()
         self.processor = FrameProcessor(
             stream_manager=self.stream_manager,
@@ -304,6 +312,7 @@ def create_router(state: AppStateManager) -> APIRouter:
         state.stop_active()
         state.perf_monitor.reset()
         state.processor.reset()
+        state.tracker.reset()
         state.last_output = None
 
         state.detection_config.update(
@@ -487,6 +496,8 @@ def create_router(state: AppStateManager) -> APIRouter:
                 )
                 if out is not None:
                     state.last_output = out
+                    if out.detection_enabled and not out.was_inference_skipped:
+                        state.tracker.update(out.detection_result.detections)
                     ok_enc, buf = cv2.imencode(
                         ".jpg", out.frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 80]
                     )
@@ -546,11 +557,46 @@ def create_router(state: AppStateManager) -> APIRouter:
             diagnostics=diag,
             performance=perf,
             counts=counts,
+            tracker_stats=state.tracker.get_stats(),
             supported_classes=state.model_manager.get_supported_target_classes(),
             detection_config=state.detection_config,
             registry_summary=state.registry.summary(),
             logs=logs,
         )
+
+    @router.get("/ollama/status")
+    async def ollama_status() -> Dict[str, Any]:
+        """Check live local Ollama availability & installed models."""
+        return await state.ollama_client.get_status()
+
+    @router.get("/history")
+    async def get_history(
+        source_id: Optional[str] = Query(default=None),
+        city: Optional[str] = Query(default=None),
+        limit: int = Query(default=25, ge=1, le=200),
+    ) -> Dict[str, Any]:
+        """Return SQLite time-series traffic observations & hourly trend."""
+        return {
+            "observations": state.history_store.get_recent(
+                source_id=source_id, city=city, limit=limit
+            ),
+            "hourly_trend": state.history_store.get_hourly_trend(
+                source_id=source_id, city=city
+            ),
+        }
+
+    @router.get("/history/predict")
+    async def predict_traffic(
+        city: Optional[str] = Query(default=None),
+        source_id: Optional[str] = Query(default=None),
+    ) -> Dict[str, Any]:
+        """Predict short-term (15–60 min) congestion using history + BMKG weather."""
+        weather = await fetch_bmkg_weather(city or "Kota Padang")
+        mod = float((weather.get("traffic_impact") or {}).get("score_modifier", 0.0)) if weather.get("available") else 0.0
+        pred = state.history_store.predict_short_term(
+            city=city, source_id=source_id, weather_modifier=mod
+        )
+        return {"prediction": pred, "weather": weather}
 
     @router.get("/weather")
     async def get_weather(city: Optional[str] = Query(default=None)) -> Dict[str, Any]:
@@ -588,7 +634,103 @@ def create_router(state: AppStateManager) -> APIRouter:
 
     @router.post("/ai/chat")
     async def ai_chat(req: AIChatRequest) -> Dict[str, Any]:
-        """Explainable AI Q&A grounded in live detections, BMKG weather, and model health."""
+        """Explainable AI Q&A with automatic background camera lookup, YOLO snapshot & BMKG."""
+        # Auto-sync Sumbar cameras if the registry only has initial seed entries
+        if len(state.registry.query(province="Sumatera Barat")) < 20:
+            try:
+                await sync_sumbar_sources(state.registry, timeout_sec=10.0, persist=False)
+            except Exception as exc:
+                logger.warning("Auto-sync Sumbar in ai_chat failed: %s", exc)
+
+        async def _probe_source(src: Any) -> Dict[str, Any]:
+            stream_url = getattr(src, "resolved_stream_url", None)
+            if not stream_url:
+                res = await state.resolver.resolve(
+                    portal_url=src.portal_url,
+                    adapter_name=src.adapter,
+                    extra_params=src.extra_params,
+                    source_id=src.id,
+                )
+                stream_url = res.resolved_url
+                if stream_url:
+                    state.registry.update_runtime_status(
+                        src.id,
+                        status=SourceStatusEnum.CONNECTED,
+                        resolution_type=res.resolution_type,
+                        resolved_stream_url=stream_url,
+                        last_checked_utc=res.checked_at_utc,
+                    )
+            if not stream_url:
+                return {"ok": False, "error": "URL stream kamera tidak ditemukan."}
+
+            def _capture_and_detect() -> Dict[str, Any]:
+                cap = cv2.VideoCapture(stream_url)
+                if not cap.isOpened():
+                    cap.release()
+                    return {"ok": False, "error": "Gagal membuka stream HLS dengan OpenCV."}
+                try:
+                    frame = None
+                    # Grab a couple frames to bypass any initial blank/partial frame
+                    for _ in range(4):
+                        ok_read, f = cap.read()
+                        if ok_read and f is not None and f.size > 0:
+                            frame = f
+                    if frame is None:
+                        return {"ok": False, "error": "Frame kosong dari stream kamera."}
+
+                    cfg = state.detection_config
+                    det = state.detector.detect(
+                        frame=frame,
+                        confidence=float(cfg.get("confidence_threshold", 0.50)),
+                        iou=float(cfg.get("iou_threshold", 0.45)),
+                        imgsz=int(cfg.get("input_resolution", 480)),
+                    )
+                    counts = state.counter.count(det.detections)
+                    annotated = state.detector.draw_detections(frame, det.detections)
+
+                    # Downscale snapshot slightly for crisp, lightweight chat preview
+                    h, w = annotated.shape[:2]
+                    heatmap = generate_density_heatmap(frame, det.detections, alpha=0.45)
+                    if w > 720:
+                        scale = 720.0 / w
+                        new_size = (720, max(1, int(h * scale)))
+                        annotated = cv2.resize(annotated, new_size)
+                        heatmap = cv2.resize(heatmap, new_size)
+                    ok_enc, buf = cv2.imencode(
+                        ".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 78]
+                    )
+                    b64 = (
+                        "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+                        if ok_enc
+                        else None
+                    )
+                    ok_hm, hm_buf = cv2.imencode(
+                        ".jpg", heatmap, [int(cv2.IMWRITE_JPEG_QUALITY), 76]
+                    )
+                    hm_b64 = (
+                        "data:image/jpeg;base64," + base64.b64encode(hm_buf.tobytes()).decode("ascii")
+                        if ok_hm
+                        else None
+                    )
+                    return {
+                        "ok": True,
+                        "counts_by_class": counts.counts_by_class,
+                        "total_detections": counts.total_detections_in_frame,
+                        "snapshot_b64": b64,
+                        "heatmap_b64": hm_b64,
+                    }
+                finally:
+                    cap.release()
+
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(_capture_and_detect), timeout=18.0
+                )
+            except asyncio.TimeoutError:
+                return {"ok": False, "error": "Timeout saat mengambil snapshot kamera."}
+            except Exception as exc:
+                return {"ok": False, "error": str(exc)}
+
         last_out = state.last_output
         counts = (
             last_out.count_summary.counts_by_class if last_out else {}
@@ -602,7 +744,7 @@ def create_router(state: AppStateManager) -> APIRouter:
             src_obj = state.registry.get(state.active_source_id)
             if src_obj:
                 src_city = src_obj.city
-        return await answer_user_question(
+        resp = await answer_user_question(
             req.question,
             is_streaming=state.is_streaming,
             source_name=state.active_source_name,
@@ -612,7 +754,38 @@ def create_router(state: AppStateManager) -> APIRouter:
             performance=perf,
             detection_config=state.detection_config,
             registry_summary=state.registry.summary(),
+            all_sources=state.registry.list_all(),
+            probe_source_fn=_probe_source,
+            ollama_client=state.ollama_client,
         )
+
+        # Persist real snapshot observations into SQLite time-series store
+        probed = resp.get("probed_source")
+        xai = resp.get("xai") or {}
+        weather = resp.get("weather") or {}
+        if probed and xai.get("analysis_mode") == "snapshot":
+            try:
+                state.history_store.record(
+                    source_id=probed["id"],
+                    source_name=probed["name"],
+                    city=probed["city"],
+                    vehicle_count=int(xai.get("vehicle_count", 0)),
+                    person_count=int(xai.get("person_count", 0)),
+                    total_detections=int(xai.get("total_detections", 0)),
+                    density_score=float(xai.get("density_score", 0.0)),
+                    status=str(xai.get("status", "Lancar")),
+                    weather_desc=str(weather.get("weather_desc", "")),
+                    temp_c=weather.get("temp_c"),
+                    analysis_mode="snapshot",
+                )
+                mod = float((weather.get("traffic_impact") or {}).get("score_modifier", 0.0)) if weather.get("available") else 0.0
+                resp["prediction"] = state.history_store.predict_short_term(
+                    source_id=probed["id"], weather_modifier=mod
+                )
+            except Exception as exc:
+                logger.warning("Failed recording observation to SQLite: %s", exc)
+
+        return resp
 
     @router.post("/experiments/export-csv")
     async def export_csv(experiment_name: str = "baseline_vehicle_detection") -> Dict[str, Any]:

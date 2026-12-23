@@ -188,15 +188,21 @@
                   <h3 class="panel-title">Asisten Explainable AI</h3>
                   <span class="panel-meta">Analisis kemacetan transparan dari deteksi kendaraan/orang &amp; data cuaca BMKG</span>
                 </div>
-                <button id="aiClearChatBtn" class="btn btn-sm" type="button">Bersihkan</button>
+                <div style="display:flex;align-items:center;gap:0.4rem;">
+                  <span id="ollamaStatusPill" class="status-pill" title="Status Ollama Lokal">
+                    <span class="status-dot"></span>
+                    <span>Cek Ollama...</span>
+                  </span>
+                  <button id="aiClearChatBtn" class="btn btn-sm" type="button">Bersihkan</button>
+                </div>
               </div>
 
               <div class="chip-row" style="margin-bottom:0.5rem;">
-                <button class="chip ai-prompt-chip" data-q="Apakah jalan saat ini macet dan kenapa?" type="button">Apakah jalan macet?</button>
-                <button class="chip ai-prompt-chip" data-q="Bagaimana cuaca BMKG di Kota Padang saat ini?" type="button">Cuaca Padang</button>
+                <button class="chip ai-prompt-chip" data-q="Berdasarkan data, apakah jalan balaikota hari ini ramai?" type="button">Cek Balaikota</button>
+                <button class="chip ai-prompt-chip" data-q="Apakah Pasar Alai sedang ramai?" type="button">Cek Pasar Alai</button>
+                <button class="chip ai-prompt-chip" data-q="Bagaimana kondisi Simpang Surya Solok sekarang?" type="button">Cek Simpang Surya</button>
                 <button class="chip ai-prompt-chip" data-q="Bagaimana cuaca BMKG di Kota Bukittinggi saat ini?" type="button">Cuaca Bukittinggi</button>
                 <button class="chip ai-prompt-chip" data-q="Bagaimana kondisi model YOLO dan performa FPS?" type="button">Kondisi Model</button>
-                <button class="chip ai-prompt-chip" data-q="Berapa jumlah kamera CCTV Sumatera Barat yang aktif?" type="button">Status Kamera</button>
               </div>
 
               <div id="aiMessages" class="ai-messages"></div>
@@ -243,6 +249,15 @@
                   <div class="panel-meta">Mengambil data BMKG...</div>
                 </div>
                 <p class="note-text">Sumber: API Terbuka BMKG (<code>api.bmkg.go.id</code>).</p>
+              </div>
+
+              <!-- Prediksi Singkat & Tren (SQLite) -->
+              <div class="panel">
+                <div class="panel-header">
+                  <h3 class="panel-title">Prediksi 15–60 Menit</h3>
+                  <span id="predStatusPill" class="status-pill"><span class="status-dot"></span><span>Menunggu Data</span></span>
+                </div>
+                <p id="predNoteText" class="panel-meta" style="margin:0;">Belum ada riwayat pengamatan di database SQLite. Tanyakan lokasi kamera untuk mulai merekam.</p>
               </div>
             </div>
           </div>
@@ -358,7 +373,13 @@
                 <div class="metric-cell"><div class="metric-label">Sepeda</div><div id="cBicycle" class="metric-value tabular">0</div></div>
                 <div class="metric-cell"><div class="metric-label">Orang</div><div id="cPerson" class="metric-value tabular">0</div></div>
               </div>
-              <p class="note-text">Hitungan per-frame saja (bukan total kendaraan unik lintas waktu).</p>
+              <div class="metric-grid" style="margin-top:0.5rem;">
+                <div class="metric-cell"><div class="metric-label">Unik Terhitung</div><div id="tUnique" class="metric-value tabular">0</div></div>
+                <div class="metric-cell"><div class="metric-label">Track Aktif</div><div id="tActive" class="metric-value tabular">0</div></div>
+                <div class="metric-cell"><div class="metric-label">Kecepatan</div><div id="tSpeed" class="metric-value tabular">0 px/s</div></div>
+                <div class="metric-cell"><div class="metric-label">Status Gerak</div><div id="tMotion" class="metric-value" style="font-size:0.78rem;">--</div></div>
+              </div>
+              <p class="note-text">Baris atas = deteksi per-frame; baris bawah = pelacakan kendaraan unik lintas frame (IoU tracker).</p>
             </div>
           </div>
 
@@ -380,6 +401,31 @@
                   </tr>
                 </thead>
                 <tbody id="regTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:0.75rem;">
+            <div class="panel-header">
+              <h3 class="panel-title">Riwayat Pengamatan (SQLite)</h3>
+              <button id="refreshHistoryBtn" class="btn btn-sm" type="button">Muat Ulang</button>
+            </div>
+            <div class="table-wrap" style="max-height:220px;overflow-y:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu (UTC)</th>
+                    <th>Kamera</th>
+                    <th>Kota</th>
+                    <th>Status</th>
+                    <th>Skor</th>
+                    <th>Kendaraan</th>
+                    <th>Cuaca</th>
+                  </tr>
+                </thead>
+                <tbody id="historyTableBody">
+                  <tr><td colspan="7" style="color:var(--text-muted);">Belum ada riwayat tersimpan.</td></tr>
+                </tbody>
               </table>
             </div>
           </div>

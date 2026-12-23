@@ -102,6 +102,19 @@ const Api = (() => {
     });
   }
 
+  function getOllamaStatus() {
+    return requestJson("/api/ollama/status");
+  }
+
+  function getHistory(limit = 20) {
+    return requestJson(`/api/history?limit=${encodeURIComponent(limit)}`);
+  }
+
+  function getPrediction(city = "") {
+    const qs = city ? `?city=${encodeURIComponent(city)}` : "";
+    return requestJson(`/api/history/predict${qs}`);
+  }
+
   return {
     getSources,
     addSource,
@@ -119,5 +132,8 @@ const Api = (() => {
     getWeather,
     getAiExplain,
     askAi,
+    getOllamaStatus,
+    getHistory,
+    getPrediction,
   };
 })();
