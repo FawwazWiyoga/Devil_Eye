@@ -39,6 +39,14 @@ const Api = (() => {
     });
   }
 
+  function syncGlobal() {
+    return requestJson("/api/sources/sync-global", { method: "POST" });
+  }
+
+  function syncAll() {
+    return requestJson("/api/sources/sync-all", { method: "POST" });
+  }
+
   function checkAllSources() {
     return requestJson("/api/sources/check-all", { method: "POST" });
   }
@@ -120,6 +128,8 @@ const Api = (() => {
     addSource,
     resolveSource,
     syncSumbar,
+    syncGlobal,
+    syncAll,
     checkAllSources,
     startStream,
     stopStream,

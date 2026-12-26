@@ -16,6 +16,7 @@ from fastapi.responses import Response, StreamingResponse
 from backend.app.config import AppSettings, ExperimentConfig
 from backend.app.core.explainable_ai import analyze_traffic_state, answer_user_question
 from backend.app.core.frame_processor import FrameProcessor, ProcessedFrameOutput
+from backend.app.core.global_sync import sync_global_sources
 from backend.app.core.history_store import TrafficHistoryStore
 from backend.app.core.ollama_client import LocalOllamaClient
 from backend.app.core.performance_monitor import PerformanceMonitor
@@ -204,6 +205,25 @@ def create_router(state: AppStateManager) -> APIRouter:
             last_error="" if res.resolution_type != StreamResolutionType.UNRESOLVED else res.message,
         )
         return res
+
+    @router.post("/sources/sync-global")
+    async def sync_global() -> Dict[str, Any]:
+        """Discover open public government CCTV feeds worldwide (SG, UK, FI, USA)."""
+        return await sync_global_sources(state.registry, timeout_sec=12.0)
+
+    @router.post("/sources/sync-all")
+    async def sync_all() -> Dict[str, Any]:
+        """Sync both Sumatera Barat HLS portals and global open-data CCTV APIs."""
+        sumbar_res, global_res = await asyncio.gather(
+            sync_sumbar_sources(state.registry, timeout_sec=12.0, persist=False),
+            sync_global_sources(state.registry, timeout_sec=12.0),
+        )
+        return {
+            "sumbar": sumbar_res,
+            "global": global_res,
+            "total_discovered": sumbar_res["total_discovered"] + global_res["total_discovered"],
+            "summary": state.registry.summary(),
+        }
 
     @router.post("/sources/sync-sumbar")
     async def sync_sumbar(persist: bool = Query(default=False)) -> Dict[str, Any]:

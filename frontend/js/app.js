@@ -2,7 +2,7 @@
   let selectedSource = null;
   let allSources = [];
   let currentView = "explore";
-  let exploreMode = "grid";
+  let exploreMode = "map";
 
   const VIEW_TITLES = {
     explore: "Jelajahi Kamera",
@@ -10,8 +10,55 @@
     model: "Pemantauan Kondisi Model",
   };
 
+  const LEGAL_CONTENT = {
+    about: {
+      title: "About — CCTV Vision",
+      html: `
+        <p><strong>CCTV Vision</strong> adalah platform pemantauan CCTV publik dan riset Computer Vision (Tugas Akhir Informatika Universitas Andalas) yang menggabungkan sumber resmi terbuka dari Sumatera Barat, Indonesia, serta jaringan lalu lintas global (Singapore LTA, London TfL JamCams, Finland Digitraffic, dan City of Austin Open Data).</p>
+        <h4>Tujuan Platform</h4>
+        <p>Menyajikan akses peta dunia interaktif, pemantauan multi-kamera yang ringan, analisis kondisi jalan transparan berbasis deteksi kendaraan/orang (Explainable AI), integrasi prakiraan cuaca BMKG, serta evaluasi performa model deteksi objek.</p>
+      `,
+    },
+    privacy: {
+      title: "Privacy Policy",
+      html: `
+        <p>Privasi adalah prinsip utama sistem ini:</p>
+        <h4>Tanpa Pengenalan Wajah</h4>
+        <p>Model deteksi hanya menghitung kategori umum lalu lintas (mobil, motor, bus, truk, sepeda, dan orang secara agregat). Sistem <strong>tidak</strong> melakukan pengenalan wajah, pembacaan pelat nomor, atau identifikasi individu.</p>
+        <h4>Tanpa Penyimpanan Video Mentah</h4>
+        <p>Secara default sistem tidak merekam atau menyimpan rekaman CCTV mentah ke disk. Database SQLite lokal hanya menyimpan metrik numerik agregat (jumlah objek, skor kepadatan, dan cuaca).</p>
+      `,
+    },
+    terms: {
+      title: "Terms of Use",
+      html: `
+        <p>Dengan menggunakan dashboard ini, pengguna menyetujui ketentuan berikut:</p>
+        <h4>Penggunaan Edukasi & Pemantauan Publik</h4>
+        <p>Platform ini ditujukan untuk riset akademik dan pemantauan lalu lintas publik secara bertanggung jawab. Ketersediaan stream bergantung penuh pada server operator resmi masing-masing wilayah.</p>
+        <h4>Kejujuran Data</h4>
+        <p>Estimasi kemacetan dan prediksi 15–60 menit merupakan keluaran analitik berbasis frame terbaru dan data historis lokal — bukan jaminan mutlak kondisi lapangan.</p>
+      `,
+    },
+    legal: {
+      title: "Legal & Data Attribution",
+      html: `
+        <p>Seluruh kamera yang terintegrasi merupakan portal data terbuka resmi tanpa login, tanpa API key privat, dan tanpa melewati proteksi CAPTCHA/anti-bot:</p>
+        <h4>Atribusi Sumber Data</h4>
+        <p>• Diskominfo Kota Padang, Bukittinggi, Solok, dan Kab. Pesisir Selatan<br>
+        • Badan Meteorologi, Klimatologi, dan Geofisika (BMKG Open Data)<br>
+        • Land Transport Authority (LTA) Singapore — Data.gov.sg<br>
+        • Transport for London (TfL) JamCams Open Data<br>
+        • Fintraffic Digitraffic Finland (CC BY 4.0)<br>
+        • City of Austin Open Data Portal<br>
+        • Peta dasar: &copy; OpenStreetMap contributors &amp; CARTO</p>
+      `,
+    },
+  };
+
   const el = {
+    appShell: document.getElementById("appShell"),
     sidebarNav: document.getElementById("sidebarNav"),
+    sidebarToggleBtn: document.getElementById("sidebarToggleBtn"),
     navBackdrop: document.getElementById("navBackdrop"),
     mobileMenuBtn: document.getElementById("mobileMenuBtn"),
     viewHeading: document.getElementById("viewHeading"),
@@ -33,6 +80,7 @@
     watchHlsBtn: document.getElementById("watchHlsBtn"),
     stopBtn: document.getElementById("stopBtn"),
     reconnectBtn: document.getElementById("reconnectBtn"),
+    syncAllBtn: document.getElementById("syncAllBtn"),
     syncSumbarBtn: document.getElementById("syncSumbarBtn"),
     checkAllBtn: document.getElementById("checkAllBtn"),
     confSlider: document.getElementById("confSlider"),
@@ -47,6 +95,7 @@
     addSourceForm: document.getElementById("addSourceForm"),
     manualModal: document.getElementById("manualSourceModal"),
     manualForm: document.getElementById("manualSourceForm"),
+    legalModal: document.getElementById("legalModal"),
     regTableBody: document.getElementById("regTableBody"),
     regTableCount: document.getElementById("regTableCount"),
     toastContainer: document.getElementById("toastContainer"),
@@ -82,13 +131,9 @@
     else pillEl.textContent = statusText;
 
     pillEl.className = "status-pill";
-    if (statusText === "Connected" || statusText.includes("aktif")) {
-      pillEl.classList.add("ok");
-    } else if (statusText === "Connecting") {
-      pillEl.classList.add("warn");
-    } else if (
-      ["Stream unavailable", "Invalid source", "Connection timeout", "Stream interrupted"].includes(statusText)
-    ) {
+    if (statusText === "Connected" || statusText.includes("aktif")) pillEl.classList.add("ok");
+    else if (statusText === "Connecting") pillEl.classList.add("warn");
+    else if (["Stream unavailable", "Invalid source", "Connection timeout", "Stream interrupted"].includes(statusText)) {
       pillEl.classList.add("err");
     }
   }
@@ -96,6 +141,12 @@
   function closeMobileNav() {
     el.sidebarNav.classList.remove("open");
     el.navBackdrop.classList.remove("open");
+  }
+
+  function toggleSidebarCollapse() {
+    const collapsed = el.appShell.classList.toggle("sidebar-collapsed");
+    document.body.classList.toggle("sidebar-is-collapsed", collapsed);
+    MapController.invalidateSize();
   }
 
   function switchView(viewId) {
@@ -116,20 +167,19 @@
 
     if (viewId === "explore") {
       if (exploreMode === "grid") {
+        MapController.closeDrawer();
         MultiView.resumeGrid();
       } else {
         MultiView.pauseAll();
         MapController.invalidateSize();
       }
     } else {
+      MapController.closeDrawer();
       MultiView.pauseAll();
     }
 
-    if (isAi) {
-      AiPanel.onOpen();
-    } else if (viewId === "model") {
-      refreshHistoryTable();
-    }
+    if (isAi) AiPanel.onOpen();
+    else if (viewId === "model") refreshHistoryTable();
   }
 
   function switchExploreMode(mode) {
@@ -144,6 +194,7 @@
       MultiView.pauseAll();
       MapController.invalidateSize();
     } else if (currentView === "explore") {
+      MapController.closeDrawer();
       MultiView.resumeGrid();
     }
   }
@@ -163,7 +214,7 @@
   function populateProvinceDropdown(sources) {
     const current = el.province.value;
     const provinces = [...new Set(sources.map((s) => s.province))].sort();
-    el.province.innerHTML = '<option value="">Semua Provinsi</option>';
+    el.province.innerHTML = '<option value="">Semua Wilayah / Provinsi</option>';
     provinces.forEach((p) => {
       const opt = document.createElement("option");
       opt.value = p;
@@ -176,7 +227,7 @@
   function renderRegistryTable(sources) {
     el.regTableCount.textContent = `${sources.length} sumber`;
     el.regTableBody.innerHTML = "";
-    sources.forEach((src) => {
+    sources.slice(0, 180).forEach((src) => {
       const tr = document.createElement("tr");
       const cls =
         src.status === "Connected"
@@ -189,13 +240,13 @@
       tr.innerHTML = `
         <td style="font-weight:500;">${src.name}</td>
         <td>${src.city}</td>
-        <td>${src.province}</td>
-        <td style="color:var(--text-muted);font-family:var(--font-mono);font-size:0.72rem;">${src.adapter}</td>
+        <td>${src.country || "Indonesia"}</td>
+        <td style="color:var(--text-muted);font-family:var(--font-mono);font-size:0.72rem;">${src.resolution_type || src.adapter}</td>
         <td><span class="status-pill ${cls}"><span class="status-dot"></span>${src.status}</span></td>
-        <td><button class="btn btn-sm tbl-open-btn" type="button">Inspeksi AI</button></td>
+        <td><button class="btn btn-sm tbl-open-btn" type="button">Buka</button></td>
       `;
       tr.querySelector(".tbl-open-btn").addEventListener("click", () => {
-        openSourceInModelView(src, true);
+        openSourceInModelView(src, src.resolution_type === "hls");
       });
       el.regTableBody.appendChild(tr);
     });
@@ -213,9 +264,7 @@
       allSources = sources;
       populateProvinceDropdown(allSources);
       renderRegistryTable(allSources);
-      if (updateMultiView) {
-        MultiView.setSources(allSources);
-      }
+      if (updateMultiView) MultiView.setSources(allSources);
     }
     MapController.renderMarkers(sources);
   }
@@ -225,7 +274,7 @@
     switchView("model");
     el.activeTitle.textContent = `${src.name} (${src.city})`;
 
-    if (!startAi && src.resolved_stream_url) {
+    if (!startAi && src.resolved_stream_url && src.resolution_type === "hls") {
       setStatusPill(el.connBadge, "Connected");
       el.resMeta.textContent = "Mode: HLS Cepat (Browser)";
       PlayerController.showHlsNative(src.resolved_stream_url, (err) => {
@@ -263,24 +312,66 @@
     }
   }
 
+  async function runSyncAll(silent = false) {
+    el.syncAllBtn.disabled = true;
+    el.syncAllBtn.textContent = "Syncing...";
+    try {
+      const res = await Api.syncAll();
+      await refreshSources(true);
+      if (!silent) {
+        showToast(
+          `Berhasil sinkronisasi ${res.total_discovered} kamera dunia & Sumbar`,
+          res.total_discovered > 0 ? "ok" : "warn"
+        );
+      }
+    } catch (err) {
+      if (!silent) showToast(`Gagal sync global: ${err.message}`, "err");
+    } finally {
+      el.syncAllBtn.disabled = false;
+      el.syncAllBtn.textContent = "Sync Global";
+    }
+  }
+
   async function runSyncSumbar(silent = false) {
     el.syncSumbarBtn.disabled = true;
     el.syncSumbarBtn.textContent = "Syncing...";
     try {
       const res = await Api.syncSumbar(false);
       await refreshSources(true);
-      if (!silent) {
-        showToast(
-          `Sinkronisasi selesai: ${res.total_discovered} kamera Sumatera Barat`,
-          res.total_discovered > 0 ? "ok" : "warn"
-        );
-      }
+      if (!silent) showToast(`Sumbar: ${res.total_discovered} kamera aktif`, "ok");
     } catch (err) {
       if (!silent) showToast(`Gagal sync Sumbar: ${err.message}`, "err");
     } finally {
       el.syncSumbarBtn.disabled = false;
       el.syncSumbarBtn.textContent = "Sync Sumbar";
     }
+  }
+
+  async function refreshHistoryTable() {
+    const tbody = document.getElementById("historyTableBody");
+    if (!tbody) return;
+    try {
+      const data = await Api.getHistory(20);
+      const rows = data.observations || [];
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-muted);">Belum ada riwayat tersimpan.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows
+        .map(
+          (r) => `
+          <tr>
+            <td class="tabular" style="font-size:0.72rem;color:var(--text-muted);">${String(r.recorded_at_utc || "").replace("T", " ").slice(0, 19)}</td>
+            <td style="font-weight:500;">${r.source_name}</td>
+            <td>${r.city}</td>
+            <td>${r.status}</td>
+            <td class="tabular">${Number(r.density_score || 0).toFixed(1)}</td>
+            <td class="tabular">${r.vehicle_count}</td>
+            <td>${r.weather_desc || "-"}</td>
+          </tr>`
+        )
+        .join("");
+    } catch (_) {}
   }
 
   async function pollStatus() {
@@ -342,37 +433,8 @@
     } catch (_) {}
   }
 
-  async function refreshHistoryTable() {
-    const tbody = document.getElementById("historyTableBody");
-    if (!tbody) return;
-    try {
-      const data = await Api.getHistory(20);
-      const rows = data.observations || [];
-      if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-muted);">Belum ada riwayat tersimpan.</td></tr>';
-        return;
-      }
-      tbody.innerHTML = rows
-        .map(
-          (r) => `
-          <tr>
-            <td class="tabular" style="font-size:0.72rem;color:var(--text-muted);">${String(r.recorded_at_utc || "").replace("T", " ").slice(0, 19)}</td>
-            <td style="font-weight:500;">${r.source_name}</td>
-            <td>${r.city}</td>
-            <td>${r.status}</td>
-            <td class="tabular">${Number(r.density_score || 0).toFixed(1)}</td>
-            <td class="tabular">${r.vehicle_count}</td>
-            <td>${r.weather_desc || "-"}</td>
-          </tr>`
-        )
-        .join("");
-    } catch (_) {}
-  }
-
   function wireEvents() {
-    const histBtn = document.getElementById("refreshHistoryBtn");
-    if (histBtn) histBtn.addEventListener("click", refreshHistoryTable);
-    // Left navigation
+    el.sidebarToggleBtn.addEventListener("click", toggleSidebarCollapse);
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.addEventListener("click", () => switchView(btn.dataset.view));
     });
@@ -382,23 +444,41 @@
     });
     el.navBackdrop.addEventListener("click", closeMobileNav);
 
-    // Explore sub-tabs
     document.querySelectorAll("[data-explore-mode]").forEach((btn) => {
       btn.addEventListener("click", () => switchExploreMode(btn.dataset.exploreMode));
     });
 
-    // Bottom-center floating AI dock: expands into AI menu on submit or Shift+focus/typing
+    // World map region fly-to buttons
+    document.querySelectorAll(".map-region-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".map-region-pill").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        MapController.flyToRegion(btn.dataset.region);
+      });
+    });
+
+    document.getElementById("mapDrawerCloseBtn").addEventListener("click", () => MapController.closeDrawer());
+
+    // Footer legal modals
+    document.querySelectorAll("[data-legal]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const entry = LEGAL_CONTENT[btn.dataset.legal];
+        if (!entry) return;
+        document.getElementById("legalModalTitle").textContent = entry.title;
+        document.getElementById("legalModalBody").innerHTML = entry.html;
+        el.legalModal.showModal();
+      });
+    });
+    document.getElementById("closeLegalModal").addEventListener("click", () => el.legalModal.close());
+
+    // Floating bottom-center AI dock
     el.aiDockForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const q = el.aiDockInput.value.trim();
       el.aiDockInput.value = "";
       switchView("ai");
-      if (q) {
-        await AiPanel.submitQuestion(q);
-      }
+      if (q) await AiPanel.submitQuestion(q);
     });
-
-    // Also smoothly enter the AI workspace as soon as user starts typing in the dock
     el.aiDockInput.addEventListener("input", () => {
       const val = el.aiDockInput.value;
       if (val.length > 0 && currentView !== "ai") {
@@ -412,8 +492,8 @@
       }
     });
 
-    document.getElementById("zoomSumbarBtn").addEventListener("click", () => MapController.focusSumbar());
-    document.getElementById("zoomIndoBtn").addEventListener("click", () => MapController.focusIndonesia());
+    const histBtn = document.getElementById("refreshHistoryBtn");
+    if (histBtn) histBtn.addEventListener("click", refreshHistoryTable);
 
     [el.search, el.province, el.category, el.status].forEach((input) => {
       input.addEventListener("input", () => refreshSources(false));
@@ -429,22 +509,15 @@
 
     el.startBtn.addEventListener("click", () => {
       if (selectedSource) openSourceInModelView(selectedSource, true);
-      else showToast("Pilih kamera terlebih dahulu dari Jelajahi Kamera", "warn");
+      else showToast("Pilih kamera terlebih dahulu dari Peta Dunia", "warn");
     });
 
     el.watchHlsBtn.addEventListener("click", () => {
-      if (selectedSource && selectedSource.resolved_stream_url) {
+      if (selectedSource && selectedSource.resolved_stream_url && selectedSource.resolution_type === "hls") {
         Api.stopStream().catch(() => {});
         openSourceInModelView(selectedSource, false);
-      } else if (selectedSource) {
-        Api.resolveSource(selectedSource.id).then((res) => {
-          if (res.resolved_url) {
-            selectedSource.resolved_stream_url = res.resolved_url;
-            openSourceInModelView(selectedSource, false);
-          } else {
-            showToast(res.message || "HLS tidak tersedia", "warn");
-          }
-        });
+      } else {
+        showToast("Mode HLS cepat hanya untuk kamera stream .m3u8", "warn");
       }
     });
 
@@ -461,6 +534,7 @@
       if (res.reconnected) PlayerController.showBackendMjpeg();
     });
 
+    el.syncAllBtn.addEventListener("click", () => runSyncAll(false));
     el.syncSumbarBtn.addEventListener("click", () => runSyncSumbar(false));
 
     el.checkAllBtn.addEventListener("click", async () => {
@@ -493,7 +567,6 @@
       showToast(res.saved ? `Log disimpan: ${res.file}` : res.message, res.saved ? "ok" : "warn");
     });
 
-    // Add Source modal
     document.getElementById("openAddSourceBtn").addEventListener("click", () => el.addSourceModal.showModal());
     document.getElementById("cancelAddSource").addEventListener("click", () => el.addSourceModal.close());
     el.addSourceForm.addEventListener("submit", async (e) => {
@@ -503,6 +576,7 @@
         name: fd.get("name"),
         city: fd.get("city"),
         province: fd.get("province"),
+        country: fd.get("country") || "Indonesia",
         category: fd.get("category"),
         portal_url: fd.get("portal_url"),
         latitude: parseFloat(fd.get("latitude")),
@@ -514,7 +588,6 @@
       showToast("Sumber CCTV baru ditambahkan", "ok");
     });
 
-    // Manual Input modal
     document.getElementById("openManualBtn").addEventListener("click", () => el.manualModal.showModal());
     document.getElementById("cancelManual").addEventListener("click", () => el.manualModal.close());
     el.manualForm.addEventListener("submit", async (e) => {
@@ -530,11 +603,8 @@
         ...currentDetectionCfg(),
       });
       setStatusPill(el.connBadge, res.status || "Disconnected");
-      if (res.started) {
-        PlayerController.showBackendMjpeg();
-      } else {
-        PlayerController.showUnresolved(res.message || "Gagal membuka sumber manual.", null);
-      }
+      if (res.started) PlayerController.showBackendMjpeg();
+      else PlayerController.showUnresolved(res.message || "Gagal membuka sumber manual.", null);
     });
   }
 
@@ -542,7 +612,9 @@
     updateClock();
     setInterval(updateClock, 1000);
 
-    MapController.init("map", (src) => openSourceInModelView(src, false));
+    MapController.init("map", (src) => {
+      MapController.openDrawer(src, (cam) => openSourceInModelView(cam, true));
+    });
     MultiView.init((src) => openSourceInModelView(src, true));
     AiPanel.init((camMeta) => {
       const found = allSources.find((s) => s.id === camMeta.id) || camMeta;
@@ -554,6 +626,7 @@
     await pollStatus();
     setInterval(pollStatus, 1500);
 
-    runSyncSumbar(true);
+    // Load both Sumatera Barat & global open-data cameras in parallel on startup
+    runSyncAll(true);
   });
 })();

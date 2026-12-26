@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>CCTV Vision — Sumatera Barat</title>
+  <title>CCTV Vision — Global Public Monitoring</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -18,56 +18,64 @@
   <link rel="stylesheet" href="/css/components.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <div id="appShell" class="app-shell">
     <div id="navBackdrop" class="nav-backdrop"></div>
 
-    <!-- LEFT NAVIGATION SIDEBAR -->
+    <!-- COLLAPSIBLE LEFT NAVIGATION SIDEBAR -->
     <aside id="sidebarNav" class="sidebar-nav" aria-label="Navigasi utama">
-      <div class="nav-brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M23 7l-7 5 7 5V7z"></path>
-            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
-          </svg>
-        </span>
-        <div class="brand-text">
-          <h1 class="brand-title">CCTV Vision</h1>
-          <span class="brand-sub">Sumatera Barat</span>
+      <div class="nav-brand-row">
+        <div class="nav-brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path>
+            </svg>
+          </span>
+          <div class="brand-text">
+            <h1 class="brand-title">CCTV Vision</h1>
+            <span class="brand-sub">Global Monitoring</span>
+          </div>
         </div>
+        <button id="sidebarToggleBtn" class="sidebar-toggle-btn" type="button" title="Perkecil / perluas navigasi" aria-label="Toggle sidebar">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
       </div>
 
       <nav class="nav-menu">
-        <button class="nav-item active" data-view="explore" type="button">
+        <button class="nav-item active" data-view="explore" type="button" title="Jelajahi Kamera">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="7" height="7"></rect>
-            <rect x="14" y="3" width="7" height="7"></rect>
-            <rect x="14" y="14" width="7" height="7"></rect>
-            <rect x="3" y="14" width="7" height="7"></rect>
+            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+            <line x1="8" y1="2" x2="8" y2="18"></line>
+            <line x1="16" y1="6" x2="16" y2="22"></line>
           </svg>
-          <span>Jelajahi Kamera</span>
+          <span class="nav-label">Jelajahi Kamera</span>
         </button>
 
-        <button class="nav-item" data-view="ai" type="button">
+        <button class="nav-item" data-view="ai" type="button" title="AI">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
           </svg>
-          <span>AI</span>
+          <span class="nav-label">AI</span>
         </button>
 
-        <button class="nav-item" data-view="model" type="button">
+        <button class="nav-item" data-view="model" type="button" title="Pemantauan Kondisi Model">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
           </svg>
-          <span>Pemantauan Kondisi Model</span>
+          <span class="nav-label">Pemantauan Kondisi Model</span>
         </button>
       </nav>
 
       <div class="nav-footer">
-        <span id="registrySummaryBadge" class="status-pill" style="width:100%;justify-content:center;">
-          <span class="status-dot"></span>
-          <span>0 / 0 aktif</span>
-        </span>
-        <span id="liveClock" class="panel-meta tabular" style="text-align:center;">--:--:-- WIB</span>
+        <div class="nav-footer-full">
+          <span id="registrySummaryBadge" class="status-pill" style="width:100%;justify-content:center;">
+            <span class="status-dot"></span>
+            <span>0 / 0 aktif</span>
+          </span>
+          <span id="liveClock" class="panel-meta tabular" style="text-align:center;">--:--:-- WIB</span>
+        </div>
       </div>
     </aside>
 
@@ -80,7 +88,8 @@
         </div>
 
         <div class="topbar-right">
-          <button id="syncSumbarBtn" class="btn btn-accent" type="button">Sync Sumbar</button>
+          <button id="syncAllBtn" class="btn btn-accent" type="button">Sync Global</button>
+          <button id="syncSumbarBtn" class="btn" type="button">Sync Sumbar</button>
           <button id="checkAllBtn" class="btn" type="button">Check Portals</button>
           <button id="openAddSourceBtn" class="btn" type="button">+ Source</button>
           <button id="openManualBtn" class="btn" type="button">Manual</button>
@@ -88,20 +97,73 @@
       </header>
 
       <main id="workspaceBody" class="workspace">
-        <!-- VIEW 1: JELAJAHI KAMERA (Multi-View + Peta) -->
+        <!-- VIEW 1: JELAJAHI KAMERA (DEFAULT = ANIMATED WORLD MAP) -->
         <section id="view-explore" class="tab-pane active">
-          <div class="panel" style="padding:0.5rem 0.7rem;margin-bottom:0.65rem;">
+          <div class="panel" style="padding:0.46rem 0.68rem;margin-bottom:0.6rem;">
             <div class="mv-toolbar">
               <div class="nav-tabs" aria-label="Mode jelajahi kamera">
-                <button class="nav-tab active" data-explore-mode="grid" type="button">Multi-View</button>
-                <button class="nav-tab" data-explore-mode="map" type="button">Peta Sebaran</button>
+                <button class="nav-tab active" data-explore-mode="map" type="button">Peta Dunia</button>
+                <button class="nav-tab" data-explore-mode="grid" type="button">Multi-View Sumbar</button>
               </div>
-              <span class="panel-meta">Sumatera Barat: Padang · Bukittinggi · Solok · Pesisir Selatan</span>
+              <span id="resolverRateText" class="panel-meta tabular">Resolved: --</span>
             </div>
           </div>
 
-          <!-- Sub-view: Multi-View Grid -->
-          <div id="explore-grid">
+          <!-- Primary Sub-view: Full Animated World Map -->
+          <div id="explore-map">
+            <div class="world-map-shell">
+              <div id="map" aria-label="Peta interaktif CCTV publik seluruh dunia"></div>
+
+              <div class="map-regions-bar" aria-label="Navigasi wilayah cepat">
+                <button class="map-region-pill active" data-region="world" type="button">Dunia</button>
+                <button class="map-region-pill" data-region="sumbar" type="button">Sumbar</button>
+                <button class="map-region-pill" data-region="indonesia" type="button">Indonesia</button>
+                <button class="map-region-pill" data-region="singapore" type="button">Singapore</button>
+                <button class="map-region-pill" data-region="london" type="button">London</button>
+                <button class="map-region-pill" data-region="finland" type="button">Finland</button>
+                <button class="map-region-pill" data-region="austin" type="button">Austin USA</button>
+              </div>
+
+              <!-- Slide-in Camera Preview Drawer -->
+              <aside id="mapDrawer" class="map-drawer closed" aria-label="Pratinjau kamera">
+                <div class="panel-header" style="margin-bottom:0.2rem;">
+                  <div style="min-width:0;">
+                    <h3 id="mapDrawerTitle" class="panel-title" style="font-size:0.86rem;">Kamera</h3>
+                    <div id="mapDrawerMeta" class="panel-meta">--</div>
+                  </div>
+                  <button id="mapDrawerCloseBtn" class="btn-icon" type="button" title="Tutup">×</button>
+                </div>
+                <div id="mapDrawerMedia" class="map-drawer-media"></div>
+                <p id="mapDrawerNotes" class="panel-meta" style="margin:0 0 0.65rem;"></p>
+                <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+                  <button id="mapDrawerAiBtn" class="btn btn-accent btn-sm" type="button">Inspeksi AI (YOLO)</button>
+                  <a id="mapDrawerPortalBtn" class="btn btn-sm" target="_blank" rel="noopener noreferrer">Portal Resmi</a>
+                </div>
+              </aside>
+            </div>
+
+            <div class="filter-bar" style="margin-top:0.55rem;">
+              <input id="searchInput" class="input" type="search" placeholder="Cari kota, negara, atau nama kamera..." />
+              <select id="provinceFilter" class="select">
+                <option value="">Semua Wilayah / Provinsi</option>
+              </select>
+              <select id="categoryFilter" class="select">
+                <option value="">Semua Kategori</option>
+                <option value="atcs_kota">ATCS / Kota</option>
+                <option value="toll_road">Jalan Tol / Nasional</option>
+                <option value="national_aggregator">Agregator</option>
+              </select>
+              <select id="statusFilter" class="select">
+                <option value="">Semua Status</option>
+                <option value="Connected">Connected</option>
+                <option value="Unresolved">Unresolved</option>
+                <option value="Disconnected">Disconnected</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Secondary Sub-view: Multi-View Grid -->
+          <div id="explore-grid" class="hidden">
             <div class="multiview-layout">
               <aside class="panel sidebar-card">
                 <div class="panel-header" style="margin-bottom:0.2rem;">
@@ -144,39 +206,6 @@
               </div>
             </div>
           </div>
-
-          <!-- Sub-view: Map -->
-          <div id="explore-map" class="hidden">
-            <div class="panel">
-              <div class="panel-header">
-                <h3 class="panel-title">Peta Sebaran CCTV</h3>
-                <div class="chip-row">
-                  <button id="zoomSumbarBtn" class="btn btn-sm btn-accent" type="button">Sumbar</button>
-                  <button id="zoomIndoBtn" class="btn btn-sm" type="button">Indonesia</button>
-                  <span id="resolverRateText" class="panel-meta tabular">Resolved: --</span>
-                </div>
-              </div>
-              <div class="filter-bar">
-                <input id="searchInput" class="input" type="search" placeholder="Cari kota, nama, URL..." />
-                <select id="provinceFilter" class="select">
-                  <option value="">Semua Provinsi</option>
-                </select>
-                <select id="categoryFilter" class="select">
-                  <option value="">Semua Kategori</option>
-                  <option value="atcs_kota">ATCS / Pemda</option>
-                  <option value="toll_road">Jalan Tol</option>
-                  <option value="national_aggregator">Agregator Nasional</option>
-                </select>
-                <select id="statusFilter" class="select">
-                  <option value="">Semua Status</option>
-                  <option value="Connected">Connected</option>
-                  <option value="Unresolved">Unresolved</option>
-                  <option value="Disconnected">Disconnected</option>
-                </select>
-              </div>
-              <div id="map" aria-label="Peta interaktif lokasi CCTV publik"></div>
-            </div>
-          </div>
         </section>
 
         <!-- VIEW 2: EXPLAINABLE AI & BMKG WEATHER -->
@@ -186,7 +215,7 @@
               <div class="panel-header" style="margin-bottom:0.4rem;">
                 <div>
                   <h3 class="panel-title">Asisten Explainable AI</h3>
-                  <span class="panel-meta">Analisis kemacetan transparan dari deteksi kendaraan/orang &amp; data cuaca BMKG</span>
+                  <span class="panel-meta">Analisis kondisi jalan dari deteksi live &amp; prakiraan cuaca BMKG</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:0.4rem;">
                   <span id="ollamaStatusPill" class="status-pill" title="Status Ollama Lokal">
@@ -200,21 +229,20 @@
               <div class="chip-row" style="margin-bottom:0.5rem;">
                 <button class="chip ai-prompt-chip" data-q="Berdasarkan data, apakah jalan balaikota hari ini ramai?" type="button">Cek Balaikota</button>
                 <button class="chip ai-prompt-chip" data-q="Apakah Pasar Alai sedang ramai?" type="button">Cek Pasar Alai</button>
-                <button class="chip ai-prompt-chip" data-q="Bagaimana kondisi Simpang Surya Solok sekarang?" type="button">Cek Simpang Surya</button>
-                <button class="chip ai-prompt-chip" data-q="Bagaimana cuaca BMKG di Kota Bukittinggi saat ini?" type="button">Cuaca Bukittinggi</button>
+                <button class="chip ai-prompt-chip" data-q="Apakah keadaan jalan bukittinggi rame?" type="button">Cek Bukittinggi</button>
+                <button class="chip ai-prompt-chip" data-q="Bagaimana cuaca BMKG di Kota Padang saat ini?" type="button">Cuaca Padang</button>
                 <button class="chip ai-prompt-chip" data-q="Bagaimana kondisi model YOLO dan performa FPS?" type="button">Kondisi Model</button>
               </div>
 
               <div id="aiMessages" class="ai-messages"></div>
 
               <form id="aiChatForm" class="ai-compose">
-                <input id="aiChatInput" class="input" type="text" placeholder="Tanyakan kondisi macet, alasan deteksi, cuaca BMKG, atau kondisi model..." autocomplete="off" />
+                <input id="aiChatInput" class="input" type="text" placeholder="Tanyakan lokasi jalan, cuaca BMKG, atau kondisi model..." autocomplete="off" />
                 <button class="btn btn-accent" type="submit">Kirim</button>
               </form>
             </div>
 
             <div class="ai-side-stack">
-              <!-- Live XAI Card -->
               <div class="panel">
                 <div class="panel-header">
                   <h3 class="panel-title">Penjelasan Status Jalan (XAI)</h3>
@@ -228,9 +256,9 @@
                   <div id="xaiBarFill" class="xai-bar-fill idle" style="width:0%;"></div>
                 </div>
                 <div class="panel-meta" style="display:flex;justify-content:space-between;">
-                  <span>Lancar &lt; 5.5</span>
-                  <span>Padat 5.5–11.9</span>
-                  <span>Macet ≥ 12.0</span>
+                  <span>Lancar</span>
+                  <span>Padat</span>
+                  <span>Macet</span>
                 </div>
                 <p id="xaiSummaryText" style="font-size:0.8rem;margin:0.55rem 0 0;color:var(--text-primary);"></p>
                 <ul id="xaiReasonsList" class="xai-factor-list"></ul>
@@ -239,7 +267,6 @@
                 </div>
               </div>
 
-              <!-- BMKG Weather Card -->
               <div class="panel">
                 <div class="panel-header">
                   <h3 class="panel-title">Prakiraan Cuaca BMKG</h3>
@@ -251,13 +278,12 @@
                 <p class="note-text">Sumber: API Terbuka BMKG (<code>api.bmkg.go.id</code>).</p>
               </div>
 
-              <!-- Prediksi Singkat & Tren (SQLite) -->
               <div class="panel">
                 <div class="panel-header">
                   <h3 class="panel-title">Prediksi 15–60 Menit</h3>
                   <span id="predStatusPill" class="status-pill"><span class="status-dot"></span><span>Menunggu Data</span></span>
                 </div>
-                <p id="predNoteText" class="panel-meta" style="margin:0;">Belum ada riwayat pengamatan di database SQLite. Tanyakan lokasi kamera untuk mulai merekam.</p>
+                <p id="predNoteText" class="panel-meta" style="margin:0;">Belum ada riwayat pengamatan di SQLite.</p>
               </div>
             </div>
           </div>
@@ -280,7 +306,7 @@
                 <video id="hlsPlayer" class="hidden" controls autoplay muted playsinline></video>
                 <iframe id="iframePlayer" class="hidden" title="Embedded CCTV portal"></iframe>
                 <div id="videoPlaceholder" class="video-placeholder">
-                  <p style="margin:0 0 0.75rem;">Pilih kamera dari <strong>Jelajahi Kamera</strong> (klik tombol <strong>AI</strong>) atau gunakan <strong>Manual</strong> untuk memantau kondisi model secara real-time.</p>
+                  <p style="margin:0 0 0.75rem;">Pilih kamera dari <strong>Peta Dunia</strong> atau <strong>Multi-View</strong>, lalu klik <strong>Inspeksi AI (YOLO)</strong>.</p>
                   <a id="openPortalFallbackBtn" class="btn btn-accent hidden" target="_blank" rel="noopener noreferrer">Buka Portal Resmi</a>
                 </div>
               </div>
@@ -363,7 +389,7 @@
             </div>
 
             <div class="panel">
-              <div class="panel-header"><h3 class="panel-title">Hasil Deteksi (Per Frame)</h3></div>
+              <div class="panel-header"><h3 class="panel-title">Hasil Deteksi &amp; Pelacakan</h3></div>
               <div class="metric-grid">
                 <div class="metric-cell"><div class="metric-label">Total</div><div id="cTotal" class="metric-value tabular">0</div></div>
                 <div class="metric-cell"><div class="metric-label">Mobil</div><div id="cCar" class="metric-value tabular">0</div></div>
@@ -379,7 +405,6 @@
                 <div class="metric-cell"><div class="metric-label">Kecepatan</div><div id="tSpeed" class="metric-value tabular">0 px/s</div></div>
                 <div class="metric-cell"><div class="metric-label">Status Gerak</div><div id="tMotion" class="metric-value" style="font-size:0.78rem;">--</div></div>
               </div>
-              <p class="note-text">Baris atas = deteksi per-frame; baris bawah = pelacakan kendaraan unik lintas frame (IoU tracker).</p>
             </div>
           </div>
 
@@ -388,14 +413,14 @@
               <h3 class="panel-title">Daftar Sumber CCTV Terdaftar</h3>
               <span id="regTableCount" class="panel-meta tabular">0 sumber</span>
             </div>
-            <div class="table-wrap" style="max-height:280px;overflow-y:auto;">
+            <div class="table-wrap" style="max-height:260px;overflow-y:auto;">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>Nama Kamera</th>
-                    <th>Kota / Kab</th>
-                    <th>Provinsi</th>
-                    <th>Adapter</th>
+                    <th>Kota / Wilayah</th>
+                    <th>Negara</th>
+                    <th>Tipe</th>
                     <th>Status</th>
                     <th>Aksi</th>
                   </tr>
@@ -436,6 +461,17 @@
           </div>
         </section>
       </main>
+
+      <!-- BOTTOM FOOTER NAVBAR -->
+      <footer class="site-footer" aria-label="Informasi sistem">
+        <span>&copy; 2026 CCTV Vision — Open Public Monitoring &amp; Research Platform</span>
+        <nav class="footer-links">
+          <button class="footer-link" data-legal="about" type="button">About</button>
+          <button class="footer-link" data-legal="privacy" type="button">Privacy</button>
+          <button class="footer-link" data-legal="terms" type="button">Terms</button>
+          <button class="footer-link" data-legal="legal" type="button">Legal</button>
+        </nav>
+      </footer>
     </div>
   </div>
 
@@ -443,7 +479,7 @@
   <div id="aiDock" class="ai-dock">
     <form id="aiDockForm" class="ai-dock-form">
       <span class="ai-dock-icon" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="9"></circle>
           <path d="M9 10h.01M15 10h.01M9 15c1.5 1 4.5 1 6 0"></path>
         </svg>
@@ -452,12 +488,21 @@
         id="aiDockInput"
         class="ai-dock-input"
         type="text"
-        placeholder="Tanya AI: apakah jalan macet, cuaca BMKG, kondisi model..."
+        placeholder="Tanya AI: kondisi jalan, cuaca BMKG, atau performa model..."
         autocomplete="off"
       />
       <button class="ai-dock-send" type="submit">Tanya AI</button>
     </form>
   </div>
+
+  <!-- Legal / About / Privacy / Terms Modal -->
+  <dialog id="legalModal" class="modal" style="width:min(94vw,540px);">
+    <div class="panel-header" style="margin-bottom:0.5rem;">
+      <h3 id="legalModalTitle" style="margin:0;font-size:0.98rem;">About</h3>
+      <button id="closeLegalModal" class="btn-icon" type="button" aria-label="Tutup">×</button>
+    </div>
+    <div id="legalModalBody" class="legal-body"></div>
+  </dialog>
 
   <!-- Add Source Modal -->
   <dialog id="addSourceModal" class="modal">
@@ -465,16 +510,17 @@
     <form id="addSourceForm" style="display:grid;gap:0.55rem;">
       <input name="name" class="input" placeholder="Nama Kamera / Portal" required />
       <input name="city" class="input" placeholder="Kota (mis. Padang)" required />
-      <input name="province" class="input" placeholder="Provinsi (mis. Sumatera Barat)" required />
+      <input name="province" class="input" placeholder="Provinsi / Wilayah" required />
+      <input name="country" class="input" placeholder="Negara (mis. Indonesia)" value="Indonesia" required />
       <select name="category" class="select">
-        <option value="atcs_kota">ATCS / Pemda</option>
-        <option value="toll_road">Jalan Tol</option>
-        <option value="national_aggregator">Agregator Nasional</option>
+        <option value="atcs_kota">ATCS / Kota</option>
+        <option value="toll_road">Jalan Tol / Nasional</option>
+        <option value="national_aggregator">Agregator</option>
       </select>
       <input name="portal_url" class="input" type="url" placeholder="https://..." required />
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;">
-        <input name="latitude" class="input tabular" type="number" step="0.0001" placeholder="Latitude (-0.9471)" required />
-        <input name="longitude" class="input tabular" type="number" step="0.0001" placeholder="Longitude (100.4172)" required />
+        <input name="latitude" class="input tabular" type="number" step="0.0001" placeholder="Latitude (-90 s/d 90)" required />
+        <input name="longitude" class="input tabular" type="number" step="0.0001" placeholder="Longitude (-180 s/d 180)" required />
       </div>
       <div class="control-row" style="justify-content:flex-end;">
         <button id="cancelAddSource" class="btn" type="button">Batal</button>

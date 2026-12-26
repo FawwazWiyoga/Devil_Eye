@@ -18,6 +18,8 @@ class SourceCategory(str, Enum):
 class StreamResolutionType(str, Enum):
     HLS = "hls"
     MJPEG = "mjpeg"
+    SNAPSHOT = "snapshot"
+    MP4 = "mp4"
     IFRAME_EMBED = "iframe_embed"
     DIRECT = "direct"
     UNRESOLVED = "unresolved"
@@ -35,16 +37,17 @@ class SourceStatusEnum(str, Enum):
 
 
 class CCTVSourceCreate(BaseModel):
-    """Schema for adding a new CCTV source to the registry."""
+    """Schema for adding a new CCTV source to the registry (worldwide bounds)."""
 
     id: Optional[str] = None
     name: str = Field(..., min_length=2)
     city: str = Field(..., min_length=2)
     province: str = Field(..., min_length=2)
+    country: str = "Indonesia"
     category: SourceCategory = SourceCategory.ATCS_CITY
     portal_url: str = Field(..., min_length=4)
-    latitude: float = Field(..., ge=-11.5, le=6.5)
-    longitude: float = Field(..., ge=94.5, le=141.5)
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
     adapter: str = "generic"
     notes: str = ""
     extra_params: Dict[str, Any] = Field(default_factory=dict)
@@ -57,6 +60,7 @@ class CCTVSource(BaseModel):
     name: str
     city: str
     province: str
+    country: str = "Indonesia"
     category: SourceCategory
     portal_url: str
     latitude: float
