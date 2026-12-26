@@ -1,6 +1,8 @@
 const AiPanel = (() => {
   let initialized = false;
   let onOpenCameraCb = null;
+  let onNavigateCb = null;
+  const sessionId = `sess-${Math.random().toString(36).slice(2, 10)}`;
 
   function el(id) {
     return document.getElementById(id);
@@ -54,8 +56,25 @@ const AiPanel = (() => {
       const meta = document.createElement("div");
       meta.className = "panel-meta";
       meta.style.marginTop = "0.4rem";
-      meta.textContent = `Mesin narasi: ${extras.llm_used}`;
+      const fTxt = extras.temporal_frames_count ? ` · ${extras.temporal_frames_count} frame temporal` : "";
+      meta.textContent = `Mesin VLM: ${extras.llm_used}${fTxt}`;
       div.appendChild(meta);
+    }
+
+    if (extras && Array.isArray(extras.navigation_actions) && extras.navigation_actions.length > 0) {
+      const navBar = document.createElement("div");
+      navBar.className = "chat-cam-actions";
+      extras.navigation_actions.forEach((act) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-sm btn-accent";
+        btn.textContent = `↗ ${act.label}`;
+        btn.addEventListener("click", () => {
+          if (onNavigateCb) onNavigateCb(act.view, act.mode || "");
+        });
+        navBar.appendChild(btn);
+      });
+      div.appendChild(navBar);
     }
 
     if (extras && Array.isArray(extras.matched_sources) && extras.matched_sources.length > 0) {
@@ -155,9 +174,9 @@ const AiPanel = (() => {
       pill.className = "status-pill";
       if (st.available) {
         pill.classList.add("ok");
-        span.textContent = `Ollama: ${st.selected_model}`;
+        span.textContent = st.selected_model || "Qwen3-VL-8B";
       } else {
-        span.textContent = "Narasi Lokal";
+        span.textContent = "Qwen3-VL-8B (Fallback)";
       }
       pill.title = st.message || "";
     } catch (_) {}
@@ -201,12 +220,14 @@ const AiPanel = (() => {
     el("aiMessages").scrollTop = el("aiMessages").scrollHeight;
 
     try {
-      const res = await Api.askAi(q);
+      const res = await Api.askAi(q, null, sessionId);
       thinking.remove();
       appendMessage("assistant", res.answer, {
         snapshot_b64: res.snapshot_b64,
         heatmap_b64: res.heatmap_b64,
         llm_used: res.llm_used,
+        temporal_frames_count: res.temporal_frames_count,
+        navigation_actions: res.navigation_actions,
         matched_sources: res.matched_sources,
       });
       if (res.xai) renderXaiCard(res.xai);
@@ -217,8 +238,9 @@ const AiPanel = (() => {
     }
   }
 
-  function init(openCameraCallback) {
+  function init(openCameraCallback, navigateCallback) {
     if (openCameraCallback) onOpenCameraCb = openCameraCallback;
+    if (navigateCallback) onNavigateCb = navigateCallback;
     if (initialized) return;
     initialized = true;
 
@@ -238,7 +260,8 @@ const AiPanel = (() => {
 
     el("aiClearChatBtn").addEventListener("click", () => {
       el("aiMessages").innerHTML = "";
-      appendMessage("assistant", "Riwayat percakapan dibersihkan. Silakan tanyakan lokasi CCTV lain.");
+      Api.clearAiMemory(sessionId).catch(() => {});
+      appendMessage("assistant", "Riwayat percakapan & memori konteks dibersihkan. Silakan tanyakan lokasi CCTV lain.");
     });
 
     el("xaiRefreshBtn").addEventListener("click", refreshExplain);

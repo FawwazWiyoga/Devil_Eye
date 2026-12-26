@@ -386,6 +386,22 @@ def _build_human_narrative(
     return "\n\n".join(parts)
 
 
+def detect_navigation_actions(norm_q: str) -> List[Dict[str, str]]:
+    """Return clickable dashboard navigation shortcuts when operator asks about menus."""
+    actions: List[Dict[str, str]] = []
+    if _has_word(norm_q, ("pengawasan", "watchlist", "kumpulkan", "koleksi", "simpan kamera", "pantau")):
+        actions.append({"label": "Buka Kamera Pengawasan", "view": "watchlist", "mode": ""})
+    if _has_word(norm_q, ("vault", "ekspor", "export", "unduh", "download", "riwayat", "arsip", "simpan data")):
+        actions.append({"label": "Buka Vault & Ekspor", "view": "vault", "mode": ""})
+    if _has_word(norm_q, ("peta", "map", "dunia", "globe", "style", "satelit", "terrain")):
+        actions.append({"label": "Buka Peta Dunia", "view": "explore", "mode": "map"})
+    if _has_word(norm_q, ("multiview", "multi view", "grid", "4x4", "3x3", "2x2")):
+        actions.append({"label": "Buka Multi-View Sumbar", "view": "explore", "mode": "grid"})
+    if _has_word(norm_q, ("model", "yolo", "fps", "tracker", "pelacakan", "performa", "konfigurasi")):
+        actions.append({"label": "Buka Pemantauan Kondisi Model", "view": "model", "mode": ""})
+    return actions
+
+
 async def answer_user_question(
     question: str,
     *,
@@ -400,7 +416,9 @@ async def answer_user_question(
     all_sources: Optional[List[Any]] = None,
     probe_source_fn: Optional[Callable[[Any], Any]] = None,
     ollama_client: Optional[Any] = None,
+    vlm_engine: Optional[Any] = None,
     prediction: Optional[Dict[str, Any]] = None,
+    session_id: str = "default",
 ) -> Dict[str, Any]:
     """Generate a grounded, explainable Indonesian answer.
 
@@ -432,6 +450,11 @@ async def answer_user_question(
         norm_q,
         ("berapa", "daftar", "total", "jumlah kamera", "semua kamera", "status jaringan"),
     )
+    nav_actions = detect_navigation_actions(norm_q)
+    wants_help = _has_word(
+        norm_q,
+        ("dimana", "di mana", "menu", "cara", "fitur", "navigasi", "vault", "ekspor", "export", "pengawasan", "watchlist", "buka"),
+    )
 
     matched_objects = (
         find_matching_sources(q, all_sources or [], limit=5) if all_sources else []
@@ -451,6 +474,8 @@ async def answer_user_question(
 
     snapshot_b64: Optional[str] = None
     heatmap_b64: Optional[str] = None
+    temporal_frames_b64: List[str] = []
+    tracker_summary: Optional[Dict[str, Any]] = None
     active_source_used: Optional[Dict[str, Any]] = None
     analysis_mode = "live"
     eff_counts = counts_by_class
@@ -472,6 +497,8 @@ async def answer_user_question(
             eff_total = int(probe_res.get("total_detections", 0))
             snapshot_b64 = probe_res.get("snapshot_b64")
             heatmap_b64 = probe_res.get("heatmap_b64")
+            temporal_frames_b64 = list(probe_res.get("temporal_frames_b64") or [])
+            tracker_summary = probe_res.get("tracker_summary")
             analysis_mode = "snapshot"
             eff_streaming = True
         else:
@@ -495,30 +522,60 @@ async def answer_user_question(
     sections: List[str] = []
     llm_model_used = "grounded-template"
 
-    # 1. Warm, soulful human-like summary FIRST (powered by local Ollama when available)
-    if matched_objects or wants_traffic or wants_weather or not (wants_model or wants_camera_list):
+    # 0. System Navigation & Operator Guide when asked about menus/features
+    if wants_help and nav_actions and not matched_objects:
+        sections.append(
+            "Tentu! Sistem **CCTV Vision** memiliki 5 menu utama di navigasi kiri yang bisa langsung Anda klik (atau gunakan tombol pintas di bawah):"
+        )
+        sections.append(
+            "- **Jelajahi Kamera**: Peta dunia interaktif (dengan style *Dark / Standard / Satellite / Topo / Terrain*) & sub-tab *Multi-View Sumbar*.\n"
+            "- **Kamera Pengawasan**: Ruang khusus operator untuk mengumpulkan dan memantau kamera pilihan dari seluruh dunia secara bersamaan.\n"
+            "- **AI**: Asisten Explainable AI berbasis **Qwen3-VL-8B-Instruct** (multi-frame temporal, VQA, cuaca BMKG, & navigasi sistem).\n"
+            "- **Vault**: Penyimpanan analitik internal (SQLite) untuk melihat ringkasan data, filter riwayat, serta **ekspor CSV / JSON**.\n"
+            "- **Pemantauan Kondisi Model**: Inspeksi langsung YOLO/RT-DETR, pelacakan kendaraan unik & kecepatan, FPS/CPU/RAM, dan log sistem."
+        )
+
+    # 1. Warm, soulful human-like summary FIRST (powered by Qwen3-VL-8B-Instruct when connected)
+    if matched_objects or wants_traffic or wants_weather or (not wants_model and not wants_camera_list and not (wants_help and nav_actions)):
         fallback_text = _build_human_narrative(
             xai,
             weather,
             matched_name=eff_name if matched_objects else None,
             probe_error=probe_error,
         )
-        if ollama_client is not None:
-            facts = [
-                f"Lokasi: {eff_name if matched_objects else xai.get('source_name')}",
-                f"Status lalu lintas: {xai['status']} (skor {xai['density_score']})",
-                f"Deteksi objek: {xai['counts_by_class']}",
-            ]
-            if weather and weather.get("available"):
-                facts.append(
-                    f"Cuaca BMKG {weather['city']}: {weather['weather_desc']}, {weather.get('temp_c')}C, RH {weather.get('humidity_pct')}%"
-                )
-            if prediction and prediction.get("available"):
-                facts.append(
-                    f"Prediksi 15-60 menit: {prediction.get('predicted_status')} (tren {prediction.get('trend')})"
-                )
-            if probe_error:
-                facts.append(f"Catatan kamera: gagal mengambil snapshot ({probe_error})")
+        facts = [
+            f"Lokasi: {eff_name if matched_objects else xai.get('source_name')}",
+            f"Status lalu lintas: {xai['status']} (skor {xai['density_score']})",
+            f"Deteksi objek: {xai['counts_by_class']}",
+        ]
+        if tracker_summary:
+            facts.append(
+                f"Gerak antar frame (temporal): {tracker_summary.get('motion_state')} "
+                f"(kecepatan {tracker_summary.get('avg_speed_px_s', 0)} px/s, "
+                f"{tracker_summary.get('unique_vehicles_total', 0)} kendaraan unik)"
+            )
+        if weather and weather.get("available"):
+            facts.append(
+                f"Cuaca BMKG {weather['city']}: {weather['weather_desc']}, {weather.get('temp_c')}C, RH {weather.get('humidity_pct')}%"
+            )
+        if prediction and prediction.get("available"):
+            facts.append(
+                f"Prediksi 15-60 menit: {prediction.get('predicted_status')} (tren {prediction.get('trend')})"
+            )
+        if probe_error:
+            facts.append(f"Catatan kamera: gagal mengambil snapshot ({probe_error})")
+
+        if vlm_engine is not None:
+            gen = await vlm_engine.analyze_with_vlm(
+                question=q,
+                facts_context="\n".join(facts),
+                fallback_narrative=fallback_text,
+                frames_b64=temporal_frames_b64,
+                session_id=session_id,
+            )
+            llm_model_used = gen.get("model", "fallback")
+            sections.append(gen.get("text", fallback_text))
+        elif ollama_client is not None:
             gen = await ollama_client.rewrite_human_narrative(
                 question=q,
                 facts_context="\n".join(facts),
@@ -616,8 +673,11 @@ async def answer_user_question(
         "weather": weather,
         "prediction": prediction,
         "llm_used": llm_model_used,
+        "temporal_frames_count": len(temporal_frames_b64),
+        "tracker_summary": tracker_summary,
         "snapshot_b64": snapshot_b64,
         "heatmap_b64": heatmap_b64,
+        "navigation_actions": nav_actions,
         "probed_source": active_source_used,
         "matched_sources": matched_payload,
         "intent": {

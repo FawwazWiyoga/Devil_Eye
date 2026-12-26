@@ -55,6 +55,42 @@ class TrafficHistoryStore:
                 "CREATE INDEX IF NOT EXISTS idx_obs_city_hour "
                 "ON traffic_observations(city, local_hour)"
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS watchlist_cameras (
+                    source_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    city TEXT NOT NULL,
+                    country TEXT DEFAULT 'Indonesia',
+                    portal_url TEXT DEFAULT '',
+                    resolution_type TEXT DEFAULT '',
+                    resolved_stream_url TEXT DEFAULT '',
+                    added_at_utc TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS vault_records (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at_utc TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    category TEXT DEFAULT 'analysis',
+                    source_id TEXT DEFAULT '',
+                    source_name TEXT DEFAULT '',
+                    city TEXT DEFAULT '',
+                    country TEXT DEFAULT 'Indonesia',
+                    status TEXT DEFAULT '',
+                    density_score REAL DEFAULT 0.0,
+                    vehicle_count INTEGER DEFAULT 0,
+                    person_count INTEGER DEFAULT 0,
+                    weather_desc TEXT DEFAULT '',
+                    model_used TEXT DEFAULT '',
+                    summary TEXT DEFAULT '',
+                    payload_json TEXT DEFAULT '{}'
+                )
+                """
+            )
             conn.commit()
 
     def record(
@@ -218,4 +254,173 @@ class TrafficHistoryStore:
                 f"Proyeksi 15–60 menit berbasis {len(scores)} pengamatan terbaru "
                 f"(tren {trend}) + faktor cuaca BMKG."
             ),
+        }
+
+    # --- Watchlist (Kamera Pengawasan) ---
+
+    def add_watchlist(
+        self,
+        *,
+        source_id: str,
+        name: str,
+        city: str,
+        country: str = "Indonesia",
+        portal_url: str = "",
+        resolution_type: str = "",
+        resolved_stream_url: str = "",
+    ) -> Dict[str, Any]:
+        now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO watchlist_cameras (
+                    source_id, name, city, country, portal_url,
+                    resolution_type, resolved_stream_url, added_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_id) DO UPDATE SET
+                    name = excluded.name,
+                    city = excluded.city,
+                    country = excluded.country,
+                    portal_url = excluded.portal_url,
+                    resolution_type = excluded.resolution_type,
+                    resolved_stream_url = CASE
+                        WHEN excluded.resolved_stream_url != '' THEN excluded.resolved_stream_url
+                        ELSE watchlist_cameras.resolved_stream_url
+                    END
+                """,
+                (
+                    source_id,
+                    name,
+                    city,
+                    country or "Indonesia",
+                    portal_url or "",
+                    resolution_type or "",
+                    resolved_stream_url or "",
+                    now_utc,
+                ),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM watchlist_cameras WHERE source_id = ?", (source_id,)
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def list_watchlist(self) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM watchlist_cameras ORDER BY added_at_utc DESC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def remove_watchlist(self, source_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM watchlist_cameras WHERE source_id = ?", (source_id,)
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
+    # --- Vault (Internal Data Storage, Summary & Export) ---
+
+    def add_vault_record(
+        self,
+        *,
+        title: str,
+        category: str = "analysis",
+        source_id: str = "",
+        source_name: str = "",
+        city: str = "",
+        country: str = "Indonesia",
+        status: str = "",
+        density_score: float = 0.0,
+        vehicle_count: int = 0,
+        person_count: int = 0,
+        weather_desc: str = "",
+        model_used: str = "",
+        summary: str = "",
+        payload_json: str = "{}",
+    ) -> int:
+        now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO vault_records (
+                    created_at_utc, title, category, source_id, source_name,
+                    city, country, status, density_score, vehicle_count,
+                    person_count, weather_desc, model_used, summary, payload_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now_utc,
+                    title,
+                    category,
+                    source_id,
+                    source_name,
+                    city,
+                    country or "Indonesia",
+                    status,
+                    float(density_score),
+                    int(vehicle_count),
+                    int(person_count),
+                    weather_desc or "",
+                    model_used or "",
+                    summary or "",
+                    payload_json or "{}",
+                ),
+            )
+            conn.commit()
+            return int(cur.lastrowid or 0)
+
+    def list_vault(
+        self,
+        *,
+        category: Optional[str] = None,
+        search: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[Dict[str, Any]]:
+        clauses: List[str] = []
+        params: List[Any] = []
+        if category:
+            clauses.append("LOWER(category) = ?")
+            params.append(category.strip().lower())
+        if search:
+            q = f"%{search.strip().lower()}%"
+            clauses.append(
+                "(LOWER(title) LIKE ? OR LOWER(source_name) LIKE ? OR LOWER(city) LIKE ? OR LOWER(summary) LIKE ?)"
+            )
+            params.extend([q, q, q, q])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"SELECT * FROM vault_records {where} ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(limit, 500)))
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_vault_record(self, record_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM vault_records WHERE id = ?", (int(record_id),)
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
+    def get_vault_summary(self) -> Dict[str, Any]:
+        with self._connect() as conn:
+            total = int(conn.execute("SELECT COUNT(*) FROM vault_records").fetchone()[0])
+            obs_total = int(conn.execute("SELECT COUNT(*) FROM traffic_observations").fetchone()[0])
+            watch_total = int(conn.execute("SELECT COUNT(*) FROM watchlist_cameras").fetchone()[0])
+            avg_score_row = conn.execute("SELECT AVG(density_score) FROM vault_records").fetchone()[0]
+            status_rows = conn.execute(
+                "SELECT status, COUNT(*) AS cnt FROM vault_records WHERE status != '' GROUP BY status"
+            ).fetchall()
+            city_rows = conn.execute(
+                "SELECT city, COUNT(*) AS cnt FROM vault_records WHERE city != '' GROUP BY city ORDER BY cnt DESC LIMIT 5"
+            ).fetchall()
+        return {
+            "total_vault_records": total,
+            "total_observations": obs_total,
+            "watchlist_count": watch_total,
+            "avg_density_score": round(float(avg_score_row), 2) if avg_score_row is not None else 0.0,
+            "by_status": {str(r["status"]): int(r["cnt"]) for r in status_rows},
+            "top_cities": [{"city": str(r["city"]), "count": int(r["cnt"])} for r in city_rows],
         }

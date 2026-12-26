@@ -103,15 +103,21 @@ const Api = (() => {
     return requestJson(`/api/ai/explain${qs}`);
   }
 
-  function askAi(question, city = null) {
+  function askAi(question, city = null, sessionId = "default") {
     return requestJson("/api/ai/chat", {
       method: "POST",
-      body: JSON.stringify({ question, city }),
+      body: JSON.stringify({ question, city, session_id: sessionId }),
+    });
+  }
+
+  function clearAiMemory(sessionId = "default") {
+    return requestJson(`/api/ai/memory/clear?session_id=${encodeURIComponent(sessionId)}`, {
+      method: "POST",
     });
   }
 
   function getOllamaStatus() {
-    return requestJson("/api/ollama/status");
+    return requestJson("/api/vlm/status");
   }
 
   function getHistory(limit = 20) {
@@ -121,6 +127,52 @@ const Api = (() => {
   function getPrediction(city = "") {
     const qs = city ? `?city=${encodeURIComponent(city)}` : "";
     return requestJson(`/api/history/predict${qs}`);
+  }
+
+  function getWatchlist() {
+    return requestJson("/api/watchlist");
+  }
+
+  function addWatchlist(src) {
+    return requestJson("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({
+        source_id: src.id || src.source_id,
+        name: src.name,
+        city: src.city,
+        country: src.country || "Indonesia",
+        portal_url: src.portal_url || "",
+        resolution_type: src.resolution_type || "",
+        resolved_stream_url: src.resolved_stream_url || "",
+      }),
+    });
+  }
+
+  function removeWatchlist(sourceId) {
+    return requestJson(`/api/watchlist/${encodeURIComponent(sourceId)}`, {
+      method: "DELETE",
+    });
+  }
+
+  function getVault(category = "", search = "") {
+    const params = new URLSearchParams();
+    if (category) params.set("category", category);
+    if (search) params.set("search", search);
+    const qs = params.toString();
+    return requestJson(`/api/vault${qs ? `?${qs}` : ""}`);
+  }
+
+  function saveVaultRecord(payload) {
+    return requestJson("/api/vault", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  function deleteVaultRecord(id) {
+    return requestJson(`/api/vault/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   }
 
   return {
@@ -142,8 +194,15 @@ const Api = (() => {
     getWeather,
     getAiExplain,
     askAi,
+    clearAiMemory,
     getOllamaStatus,
     getHistory,
     getPrediction,
+    getWatchlist,
+    addWatchlist,
+    removeWatchlist,
+    getVault,
+    saveVaultRecord,
+    deleteVaultRecord,
   };
 })();

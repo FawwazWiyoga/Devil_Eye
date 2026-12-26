@@ -53,11 +53,28 @@
           <span class="nav-label">Jelajahi Kamera</span>
         </button>
 
+        <button class="nav-item" data-view="watchlist" type="button" title="Kamera Pengawasan">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+          <span class="nav-label">Kamera Pengawasan</span>
+        </button>
+
         <button class="nav-item" data-view="ai" type="button" title="AI">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
           </svg>
           <span class="nav-label">AI</span>
+        </button>
+
+        <button class="nav-item" data-view="vault" type="button" title="Vault">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+          </svg>
+          <span class="nav-label">Vault</span>
         </button>
 
         <button class="nav-item" data-view="model" type="button" title="Pemantauan Kondisi Model">
@@ -122,6 +139,16 @@
                 <button class="map-region-pill" data-region="london" type="button">London</button>
                 <button class="map-region-pill" data-region="finland" type="button">Finland</button>
                 <button class="map-region-pill" data-region="austin" type="button">Austin USA</button>
+                <button class="map-region-pill" data-region="calgary" type="button">Calgary CA</button>
+              </div>
+
+              <!-- Map Style Switcher (100% Free, No API Key) -->
+              <div class="map-style-switcher" aria-label="Pilih gaya peta">
+                <button class="map-style-btn active" data-map-style="dark" type="button">Dark</button>
+                <button class="map-style-btn" data-map-style="standard" type="button">Standard</button>
+                <button class="map-style-btn" data-map-style="satellite" type="button">Satellite</button>
+                <button class="map-style-btn" data-map-style="topo" type="button">Topo</button>
+                <button class="map-style-btn" data-map-style="terrain" type="button">Terrain</button>
               </div>
 
               <!-- Slide-in Camera Preview Drawer -->
@@ -136,7 +163,8 @@
                 <div id="mapDrawerMedia" class="map-drawer-media"></div>
                 <p id="mapDrawerNotes" class="panel-meta" style="margin:0 0 0.65rem;"></p>
                 <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-                  <button id="mapDrawerAiBtn" class="btn btn-accent btn-sm" type="button">Inspeksi AI (YOLO)</button>
+                  <button id="mapDrawerAiBtn" class="btn btn-accent btn-sm" type="button">Inspeksi AI</button>
+                  <button id="mapDrawerWatchBtn" class="btn btn-sm" type="button">+ Pengawasan</button>
                   <a id="mapDrawerPortalBtn" class="btn btn-sm" target="_blank" rel="noopener noreferrer">Portal Resmi</a>
                 </div>
               </aside>
@@ -204,6 +232,82 @@
                 </div>
                 <div id="mvGrid" class="camera-grid layout-4"></div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: KAMERA PENGAWASAN (GLOBAL OPERATOR WATCHLIST) -->
+        <section id="view-watchlist" class="tab-pane">
+          <div class="panel" style="margin-bottom:0.75rem;">
+            <div class="panel-header" style="margin-bottom:0.4rem;">
+              <div>
+                <h3 class="panel-title">Kamera Pengawasan Operator</h3>
+                <span class="panel-meta">Kumpulkan &amp; pantau kamera pilihan dari seluruh dunia (tersimpan di SQLite lokal)</span>
+              </div>
+              <div class="chip-row">
+                <input id="wlSearchAddInput" class="input" style="width:220px;" type="search" placeholder="Cari & tambah kamera global..." />
+                <button id="wlRefreshBtn" class="btn btn-sm" type="button">Muat Ulang</button>
+              </div>
+            </div>
+            <div id="wlPickerResults" class="chip-row" style="margin-top:0.3rem;"></div>
+          </div>
+
+          <div id="wlGrid" class="camera-grid layout-4">
+            <div class="tile-empty"><span>Belum ada kamera di daftar pengawasan</span><span class="panel-meta">Tambahkan dari Peta Dunia (tombol + Pengawasan) atau kolom pencarian di atas</span></div>
+          </div>
+        </section>
+
+        <!-- VIEW: VAULT (INTERNAL STORAGE, SUMMARY & EXPORT) -->
+        <section id="view-vault" class="tab-pane">
+          <div class="metric-grid" style="margin-bottom:0.75rem;">
+            <div class="metric-cell"><div class="metric-label">Arsip Vault</div><div id="vTotal" class="metric-value tabular">0</div></div>
+            <div class="metric-cell"><div class="metric-label">Observasi Historis</div><div id="vObsTotal" class="metric-value tabular">0</div></div>
+            <div class="metric-cell"><div class="metric-label">Kamera Pengawasan</div><div id="vWatchTotal" class="metric-value tabular">0</div></div>
+            <div class="metric-cell"><div class="metric-label">Rata-rata Skor</div><div id="vAvgScore" class="metric-value tabular">0.0</div></div>
+            <div class="metric-cell"><div class="metric-label">Status Dominan</div><div id="vTopStatus" class="metric-value" style="font-size:0.88rem;">--</div></div>
+          </div>
+
+          <div class="panel" style="margin-bottom:0.75rem;">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">Vault — Penyimpanan &amp; Ekspor Data</h3>
+                <span class="panel-meta">Tanpa video mentah — hanya menyimpan metrik analitik, skor XAI, cuaca BMKG, dan catatan riset</span>
+              </div>
+              <div class="chip-row">
+                <a class="btn btn-accent btn-sm" href="/api/vault/export?fmt=csv" download>Ekspor CSV</a>
+                <a class="btn btn-sm" href="/api/vault/export?fmt=json" download>Ekspor JSON</a>
+                <button id="vaultRefreshBtn" class="btn btn-sm" type="button">Muat Ulang</button>
+              </div>
+            </div>
+
+            <div class="filter-bar" style="margin-bottom:0.55rem;">
+              <input id="vaultSearchInput" class="input" type="search" placeholder="Cari judul, kamera, kota, ringkasan..." />
+              <select id="vaultCategoryFilter" class="select">
+                <option value="">Semua Kategori</option>
+                <option value="analysis">Analisis AI</option>
+                <option value="note">Catatan Operator</option>
+              </select>
+            </div>
+
+            <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu (UTC)</th>
+                    <th>Judul</th>
+                    <th>Kota / Negara</th>
+                    <th>Status</th>
+                    <th>Skor</th>
+                    <th>Kendaraan</th>
+                    <th>Cuaca</th>
+                    <th>Model</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="vaultTableBody">
+                  <tr><td colspan="9" style="color:var(--text-muted);">Vault masih kosong. Jalankan analisis AI untuk mengisi otomatis.</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </section>

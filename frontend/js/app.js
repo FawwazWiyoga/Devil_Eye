@@ -6,9 +6,14 @@
 
   const VIEW_TITLES = {
     explore: "Jelajahi Kamera",
+    watchlist: "Kamera Pengawasan",
     ai: "Asisten Explainable AI",
+    vault: "Vault — Data & Ekspor",
     model: "Pemantauan Kondisi Model",
   };
+
+  let wlHlsInstances = [];
+  let wlSnapshotTimers = [];
 
   const LEGAL_CONTENT = {
     about: {
@@ -179,7 +184,161 @@
     }
 
     if (isAi) AiPanel.onOpen();
+    else if (viewId === "watchlist") refreshWatchlist();
+    else if (viewId === "vault") refreshVault();
     else if (viewId === "model") refreshHistoryTable();
+
+    if (viewId !== "watchlist") cleanupWatchlistMedia();
+  }
+
+  function cleanupWatchlistMedia() {
+    wlSnapshotTimers.forEach((t) => clearInterval(t));
+    wlSnapshotTimers = [];
+    wlHlsInstances.forEach((h) => {
+      try { h.destroy(); } catch (_) {}
+    });
+    wlHlsInstances = [];
+  }
+
+  async function addSourceToWatchlist(src) {
+    try {
+      await Api.addWatchlist(src);
+      showToast(`Ditambahkan ke Kamera Pengawasan: ${src.name}`, "ok");
+      if (currentView === "watchlist") refreshWatchlist();
+    } catch (err) {
+      showToast(`Gagal menambahkan: ${err.message}`, "err");
+    }
+  }
+
+  async function refreshWatchlist() {
+    cleanupWatchlistMedia();
+    const grid = document.getElementById("wlGrid");
+    if (!grid) return;
+    try {
+      const data = await Api.getWatchlist();
+      const items = data.items || [];
+      if (!items.length) {
+        grid.innerHTML = `<div class="tile-empty"><span>Belum ada kamera di daftar pengawasan</span><span class="panel-meta">Tambahkan dari Peta Dunia (tombol + Pengawasan) atau kolom pencarian di atas</span></div>`;
+        return;
+      }
+      grid.innerHTML = "";
+      items.forEach((item) => {
+        const tile = document.createElement("div");
+        tile.className = "cam-tile";
+        tile.innerHTML = `
+          <div class="cam-tile-head">
+            <div class="cam-tile-title">
+              <span class="status-dot" style="background:var(--ok);"></span>
+              <span class="cam-tile-name" title="${item.name}">${item.name}</span>
+              <span class="cam-tile-city">${item.city}</span>
+            </div>
+            <div class="cam-tile-actions">
+              <button class="btn-icon wl-ai-btn" type="button" title="Inspeksi AI" style="font-size:0.68rem;font-weight:700;width:auto;padding:0 5px;">AI</button>
+              <button class="btn-icon wl-rm-btn" type="button" title="Hapus dari Pengawasan">×</button>
+            </div>
+          </div>
+          <div class="cam-tile-stage"></div>
+        `;
+        const stage = tile.querySelector(".cam-tile-stage");
+        const url = item.resolved_stream_url;
+        const rtype = item.resolution_type;
+
+        if (url && rtype === "hls") {
+          const v = document.createElement("video");
+          v.autoplay = true; v.muted = true; v.playsInline = true; v.controls = true;
+          stage.appendChild(v);
+          const proxyUrl = Api.hlsProxyUrl(url);
+          if (window.Hls && Hls.isSupported()) {
+            const hls = new Hls({ lowLatencyMode: true, maxBufferLength: 4 });
+            hls.loadSource(proxyUrl); hls.attachMedia(v);
+            hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
+            wlHlsInstances.push(hls);
+          } else {
+            v.src = proxyUrl;
+          }
+        } else if (url && rtype === "mp4") {
+          const v = document.createElement("video");
+          v.src = url; v.autoplay = true; v.muted = true; v.loop = true; v.playsInline = true; v.controls = true;
+          stage.appendChild(v);
+        } else if (url && rtype === "snapshot") {
+          const img = document.createElement("img");
+          img.alt = item.name;
+          img.style.width = "100%"; img.style.height = "100%"; img.style.objectFit = "cover";
+          const reload = () => {
+            const sep = url.includes("?") ? "&" : "?";
+            img.src = `${url}${sep}_t=${Date.now()}`;
+          };
+          reload();
+          stage.appendChild(img);
+          wlSnapshotTimers.push(setInterval(reload, 15000));
+        } else {
+          stage.innerHTML = `<span class="panel-meta" style="padding:0.6rem;text-align:center;">Klik AI atau portal resmi</span>`;
+        }
+
+        tile.querySelector(".wl-rm-btn").addEventListener("click", async () => {
+          await Api.removeWatchlist(item.source_id);
+          showToast(`Dihapus dari Pengawasan: ${item.name}`, "info");
+          refreshWatchlist();
+        });
+        tile.querySelector(".wl-ai-btn").addEventListener("click", () => {
+          const found = allSources.find((s) => s.id === item.source_id) || {
+            id: item.source_id,
+            name: item.name,
+            city: item.city,
+            country: item.country,
+            portal_url: item.portal_url,
+            resolution_type: item.resolution_type,
+            resolved_stream_url: item.resolved_stream_url,
+          };
+          openSourceInModelView(found, true);
+        });
+        grid.appendChild(tile);
+      });
+    } catch (_) {}
+  }
+
+  async function refreshVault() {
+    const tbody = document.getElementById("vaultTableBody");
+    if (!tbody) return;
+    const cat = document.getElementById("vaultCategoryFilter")?.value || "";
+    const q = document.getElementById("vaultSearchInput")?.value.trim() || "";
+    try {
+      const data = await Api.getVault(cat, q);
+      const sum = data.summary || {};
+      document.getElementById("vTotal").textContent = sum.total_vault_records ?? 0;
+      document.getElementById("vObsTotal").textContent = sum.total_observations ?? 0;
+      document.getElementById("vWatchTotal").textContent = sum.watchlist_count ?? 0;
+      document.getElementById("vAvgScore").textContent = Number(sum.avg_density_score || 0).toFixed(1);
+      const bySt = sum.by_status || {};
+      const topSt = Object.entries(bySt).sort((a, b) => b[1] - a[1])[0];
+      document.getElementById("vTopStatus").textContent = topSt ? `${topSt[0]} (${topSt[1]})` : "--";
+
+      const items = data.items || [];
+      if (!items.length) {
+        tbody.innerHTML = '<tr><td colspan="9" style="color:var(--text-muted);">Vault masih kosong. Jalankan analisis AI untuk mengisi otomatis.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = "";
+      items.forEach((r) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td class="tabular" style="font-size:0.72rem;color:var(--text-muted);">${String(r.created_at_utc || "").replace("T", " ").slice(0, 19)}</td>
+          <td style="font-weight:500;">${r.title}</td>
+          <td>${r.city}${r.country && r.country !== "Indonesia" ? `, ${r.country}` : ""}</td>
+          <td>${r.status || "-"}</td>
+          <td class="tabular">${Number(r.density_score || 0).toFixed(1)}</td>
+          <td class="tabular">${r.vehicle_count}</td>
+          <td>${r.weather_desc || "-"}</td>
+          <td style="font-family:var(--font-mono);font-size:0.7rem;color:var(--text-muted);">${r.model_used || "-"}</td>
+          <td><button class="btn btn-sm v-del-btn" type="button">Hapus</button></td>
+        `;
+        tr.querySelector(".v-del-btn").addEventListener("click", async () => {
+          await Api.deleteVaultRecord(r.id);
+          refreshVault();
+        });
+        tbody.appendChild(tr);
+      });
+    } catch (_) {}
   }
 
   function switchExploreMode(mode) {
@@ -457,6 +616,15 @@
       });
     });
 
+    // Map style switcher (Dark / Standard / Satellite / Topo / Terrain)
+    document.querySelectorAll(".map-style-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".map-style-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        MapController.applyStyle(btn.dataset.mapStyle);
+      });
+    });
+
     document.getElementById("mapDrawerCloseBtn").addEventListener("click", () => MapController.closeDrawer());
 
     // Footer legal modals
@@ -494,6 +662,38 @@
 
     const histBtn = document.getElementById("refreshHistoryBtn");
     if (histBtn) histBtn.addEventListener("click", refreshHistoryTable);
+
+    // Watchlist (Kamera Pengawasan) search & quick-add picker
+    const wlSearch = document.getElementById("wlSearchAddInput");
+    const wlPicker = document.getElementById("wlPickerResults");
+    if (wlSearch && wlPicker) {
+      wlSearch.addEventListener("input", () => {
+        const q = wlSearch.value.trim().toLowerCase();
+        wlPicker.innerHTML = "";
+        if (q.length < 2) return;
+        const matches = allSources
+          .filter((s) => `${s.name} ${s.city} ${s.country || ""}`.toLowerCase().includes(q))
+          .slice(0, 8);
+        matches.forEach((src) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip";
+          btn.textContent = `+ ${src.name} (${src.city})`;
+          btn.addEventListener("click", async () => {
+            await addSourceToWatchlist(src);
+            wlSearch.value = "";
+            wlPicker.innerHTML = "";
+          });
+          wlPicker.appendChild(btn);
+        });
+      });
+    }
+    document.getElementById("wlRefreshBtn")?.addEventListener("click", refreshWatchlist);
+
+    // Vault filter & refresh
+    document.getElementById("vaultRefreshBtn")?.addEventListener("click", refreshVault);
+    document.getElementById("vaultSearchInput")?.addEventListener("input", refreshVault);
+    document.getElementById("vaultCategoryFilter")?.addEventListener("change", refreshVault);
 
     [el.search, el.province, el.category, el.status].forEach((input) => {
       input.addEventListener("input", () => refreshSources(false));
@@ -613,13 +813,23 @@
     setInterval(updateClock, 1000);
 
     MapController.init("map", (src) => {
-      MapController.openDrawer(src, (cam) => openSourceInModelView(cam, true));
+      MapController.openDrawer(
+        src,
+        (cam) => openSourceInModelView(cam, true),
+        (cam) => addSourceToWatchlist(cam)
+      );
     });
     MultiView.init((src) => openSourceInModelView(src, true));
-    AiPanel.init((camMeta) => {
-      const found = allSources.find((s) => s.id === camMeta.id) || camMeta;
-      openSourceInModelView(found, true);
-    });
+    AiPanel.init(
+      (camMeta) => {
+        const found = allSources.find((s) => s.id === camMeta.id) || camMeta;
+        openSourceInModelView(found, true);
+      },
+      (viewId, mode) => {
+        switchView(viewId);
+        if (viewId === "explore" && mode) switchExploreMode(mode);
+      }
+    );
     wireEvents();
 
     await refreshSources(true);

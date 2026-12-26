@@ -636,13 +636,56 @@ dialog.modal::backdrop {
   background: var(--border-strong);
 }
 
-/* Subtle dark cartographic styling (CartoDB Dark Matter doesn't need harsh CSS invert) */
+/* Subtle dark cartographic styling (no API key required — uses OSM / Esri / OpenTopoMap) */
 .leaflet-container {
-  background: #0b0d11 !important;
+  background: #0e1116 !important;
   font-family: var(--font-sans) !important;
 }
-.leaflet-tile-pane {
+.map-style-dark .leaflet-tile-pane {
+  filter: invert(92%) hue-rotate(185deg) brightness(0.86) contrast(0.92) saturate(0.45);
+}
+.map-style-standard .leaflet-tile-pane,
+.map-style-satellite .leaflet-tile-pane,
+.map-style-topo .leaflet-tile-pane,
+.map-style-terrain .leaflet-tile-pane {
   filter: none;
+}
+.map-style-switcher {
+  position: absolute;
+  left: 12px;
+  bottom: 22px;
+  z-index: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: rgba(18, 21, 28, 0.9);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.map-style-btn {
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 0.25rem 0.58rem;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+.map-style-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.06);
+}
+.map-style-btn.active {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px rgba(94, 142, 181, 0.45);
 }
 .leaflet-control-attribution {
   background: rgba(15, 17, 21, 0.78) !important;

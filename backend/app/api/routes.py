@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import csv
+import io
+import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urljoin, urlparse
@@ -25,6 +28,11 @@ from backend.app.core.stream_manager import SourceInputType, StreamManager, Vide
 from backend.app.core.stream_resolver import USER_AGENT, StreamResolver
 from backend.app.core.sumbar_sync import sync_sumbar_sources
 from backend.app.core.video_reader import VideoReader
+from backend.app.core.vlm_engine import (
+    Qwen3VLEngine,
+    encode_compact_frame,
+    sample_temporal_frames,
+)
 from backend.app.core.weather_bmkg import fetch_all_sumbar_weather, fetch_bmkg_weather
 from backend.app.core.xai_heatmap import generate_density_heatmap
 from backend.app.detection.detector import UltralyticsDetector
@@ -41,6 +49,8 @@ from backend.app.models import (
     StartStreamRequest,
     StreamResolutionType,
     SystemStatusResponse,
+    VaultCreateRequest,
+    WatchlistAddRequest,
 )
 from backend.app.utils.logger import get_logger, get_recent_logs, sanitize_url
 
@@ -74,6 +84,7 @@ class AppStateManager:
         self.tracker = LightweightTracker()
         self.history_store = TrafficHistoryStore(settings.experiments_dir / "traffic_history.db")
         self.ollama_client = LocalOllamaClient()
+        self.vlm_engine = Qwen3VLEngine()
         self.perf_monitor = PerformanceMonitor()
         self.processor = FrameProcessor(
             stream_manager=self.stream_manager,
@@ -586,8 +597,19 @@ def create_router(state: AppStateManager) -> APIRouter:
 
     @router.get("/ollama/status")
     async def ollama_status() -> Dict[str, Any]:
-        """Check live local Ollama availability & installed models."""
-        return await state.ollama_client.get_status()
+        """Check live Qwen3-VL-8B-Instruct availability (remote VLM or local Ollama)."""
+        return await state.vlm_engine.get_status()
+
+    @router.get("/vlm/status")
+    async def vlm_status() -> Dict[str, Any]:
+        """Detailed status & capabilities for Qwen3-VL-8B-Instruct engine."""
+        return await state.vlm_engine.get_status()
+
+    @router.post("/ai/memory/clear")
+    async def clear_ai_memory(session_id: str = Query(default="default")) -> Dict[str, Any]:
+        """Clear multi-turn conversation memory for the given session."""
+        state.vlm_engine.memory.clear(session_id)
+        return {"cleared": True, "session_id": session_id}
 
     @router.get("/history")
     async def get_history(
@@ -617,6 +639,108 @@ def create_router(state: AppStateManager) -> APIRouter:
             city=city, source_id=source_id, weather_modifier=mod
         )
         return {"prediction": pred, "weather": weather}
+
+    # --- Watchlist (Kamera Pengawasan) Endpoints ---
+
+    @router.get("/watchlist")
+    async def list_watchlist() -> Dict[str, Any]:
+        """List all cameras collected by the operator in Kamera Pengawasan."""
+        items = state.history_store.list_watchlist()
+        return {"count": len(items), "items": items}
+
+    @router.post("/watchlist")
+    async def add_watchlist(req: WatchlistAddRequest) -> Dict[str, Any]:
+        """Add or update a global/local camera in Kamera Pengawasan."""
+        item = state.history_store.add_watchlist(
+            source_id=req.source_id,
+            name=req.name,
+            city=req.city,
+            country=req.country,
+            portal_url=req.portal_url,
+            resolution_type=req.resolution_type,
+            resolved_stream_url=req.resolved_stream_url,
+        )
+        return {"added": True, "item": item}
+
+    @router.delete("/watchlist/{source_id}")
+    async def remove_watchlist(source_id: str) -> Dict[str, Any]:
+        """Remove a camera from Kamera Pengawasan."""
+        removed = state.history_store.remove_watchlist(source_id)
+        return {"removed": removed, "source_id": source_id}
+
+    # --- Vault (Internal Data Storage & Export) Endpoints ---
+
+    @router.get("/vault")
+    async def list_vault(
+        category: Optional[str] = Query(default=None),
+        search: Optional[str] = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> Dict[str, Any]:
+        items = state.history_store.list_vault(category=category, search=search, limit=limit)
+        summary = state.history_store.get_vault_summary()
+        return {"summary": summary, "items": items}
+
+    @router.post("/vault", status_code=201)
+    async def save_to_vault(req: VaultCreateRequest) -> Dict[str, Any]:
+        rec_id = state.history_store.add_vault_record(
+            title=req.title,
+            category=req.category,
+            source_id=req.source_id,
+            source_name=req.source_name,
+            city=req.city,
+            country=req.country,
+            status=req.status,
+            density_score=req.density_score,
+            vehicle_count=req.vehicle_count,
+            person_count=req.person_count,
+            weather_desc=req.weather_desc,
+            model_used=req.model_used,
+            summary=req.summary,
+            payload_json=json.dumps(req.payload, ensure_ascii=False),
+        )
+        return {"saved": True, "id": rec_id, "summary": state.history_store.get_vault_summary()}
+
+    @router.delete("/vault/{record_id}")
+    async def delete_vault_item(record_id: int) -> Dict[str, Any]:
+        deleted = state.history_store.delete_vault_record(record_id)
+        return {"deleted": deleted, "id": record_id}
+
+    @router.get("/vault/export")
+    async def export_vault(fmt: str = Query(default="json")) -> Response:
+        """Download all stored Vault records & observations as JSON or CSV."""
+        records = state.history_store.list_vault(limit=500)
+        summary = state.history_store.get_vault_summary()
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        if fmt.lower() == "csv":
+            buf = io.StringIO()
+            fieldnames = [
+                "id", "created_at_utc", "title", "category", "source_id", "source_name",
+                "city", "country", "status", "density_score", "vehicle_count",
+                "person_count", "weather_desc", "model_used", "summary",
+            ]
+            writer = csv.DictWriter(buf, fieldnames=fieldnames)
+            writer.writeheader()
+            for r in records:
+                writer.writerow({k: r.get(k, "") for k in fieldnames})
+            return Response(
+                content=buf.getvalue(),
+                media_type="text/csv; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="cctv_vision_vault_{stamp}.csv"'},
+            )
+
+        payload = {
+            "exported_at_utc": datetime.now().isoformat(timespec="seconds"),
+            "summary": summary,
+            "vault_records": records,
+            "recent_observations": state.history_store.get_recent(limit=200),
+            "watchlist": state.history_store.list_watchlist(),
+        }
+        return Response(
+            content=json.dumps(payload, indent=2, ensure_ascii=False),
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="cctv_vision_vault_{stamp}.json"'},
+        )
 
     @router.get("/weather")
     async def get_weather(city: Optional[str] = Query(default=None)) -> Dict[str, Any]:
@@ -689,23 +813,38 @@ def create_router(state: AppStateManager) -> APIRouter:
                     cap.release()
                     return {"ok": False, "error": "Gagal membuka stream HLS dengan OpenCV."}
                 try:
-                    frame = None
-                    # Grab a couple frames to bypass any initial blank/partial frame
-                    for _ in range(4):
+                    raw_frames = []
+                    # Capture a lightweight burst for temporal multi-frame understanding
+                    for _ in range(9):
                         ok_read, f = cap.read()
                         if ok_read and f is not None and f.size > 0:
-                            frame = f
-                    if frame is None:
+                            raw_frames.append(f)
+                    if not raw_frames:
                         return {"ok": False, "error": "Frame kosong dari stream kamera."}
 
+                    sampled = sample_temporal_frames(raw_frames, max_frames=3)
+                    frame = sampled[-1]
                     cfg = state.detection_config
-                    det = state.detector.detect(
-                        frame=frame,
-                        confidence=float(cfg.get("confidence_threshold", 0.50)),
-                        iou=float(cfg.get("iou_threshold", 0.45)),
-                        imgsz=int(cfg.get("input_resolution", 480)),
-                    )
-                    counts = state.counter.count(det.detections)
+                    temp_tracker = LightweightTracker(iou_threshold=0.2, max_missed=4)
+                    last_det = None
+                    last_counts = None
+                    temporal_b64 = []
+                    for idx, sf in enumerate(sampled):
+                        b64_compact = encode_compact_frame(sf, max_width=512, jpeg_quality=68)
+                        if b64_compact:
+                            temporal_b64.append(b64_compact)
+                        det_s = state.detector.detect(
+                            frame=sf,
+                            confidence=float(cfg.get("confidence_threshold", 0.50)),
+                            iou=float(cfg.get("iou_threshold", 0.45)),
+                            imgsz=int(cfg.get("input_resolution", 480)),
+                        )
+                        temp_tracker.update(det_s.detections, timestamp=1.0 + idx * 0.4)
+                        last_det = det_s
+                        last_counts = state.counter.count(det_s.detections)
+
+                    det = last_det
+                    counts = last_counts
                     annotated = state.detector.draw_detections(frame, det.detections)
 
                     # Downscale snapshot slightly for crisp, lightweight chat preview
@@ -738,6 +877,8 @@ def create_router(state: AppStateManager) -> APIRouter:
                         "total_detections": counts.total_detections_in_frame,
                         "snapshot_b64": b64,
                         "heatmap_b64": hm_b64,
+                        "temporal_frames_b64": temporal_b64,
+                        "tracker_summary": temp_tracker.get_stats(),
                     }
                 finally:
                     cap.release()
@@ -776,7 +917,9 @@ def create_router(state: AppStateManager) -> APIRouter:
             registry_summary=state.registry.summary(),
             all_sources=state.registry.list_all(),
             probe_source_fn=_probe_source,
+            vlm_engine=state.vlm_engine,
             ollama_client=state.ollama_client,
+            session_id=req.session_id,
         )
 
         # Persist real snapshot observations into SQLite time-series store
@@ -798,12 +941,32 @@ def create_router(state: AppStateManager) -> APIRouter:
                     temp_c=weather.get("temp_c"),
                     analysis_mode="snapshot",
                 )
+                # Also archive a concise record in the operator's Vault automatically
+                state.history_store.add_vault_record(
+                    title=f"Analisis {probed['name']}",
+                    category="analysis",
+                    source_id=probed["id"],
+                    source_name=probed["name"],
+                    city=probed["city"],
+                    country=probed.get("country", "Indonesia"),
+                    status=str(xai.get("status", "Lancar")),
+                    density_score=float(xai.get("density_score", 0.0)),
+                    vehicle_count=int(xai.get("vehicle_count", 0)),
+                    person_count=int(xai.get("person_count", 0)),
+                    weather_desc=str(weather.get("weather_desc", "")),
+                    model_used=str(resp.get("llm_used", "yolo11n.pt")),
+                    summary=str(xai.get("summary", "")),
+                    payload_json=json.dumps(
+                        {"xai": xai, "tracker": resp.get("tracker_summary")},
+                        ensure_ascii=False,
+                    ),
+                )
                 mod = float((weather.get("traffic_impact") or {}).get("score_modifier", 0.0)) if weather.get("available") else 0.0
                 resp["prediction"] = state.history_store.predict_short_term(
                     source_id=probed["id"], weather_modifier=mod
                 )
             except Exception as exc:
-                logger.warning("Failed recording observation to SQLite: %s", exc)
+                logger.warning("Failed recording observation/vault to SQLite: %s", exc)
 
         return resp
 

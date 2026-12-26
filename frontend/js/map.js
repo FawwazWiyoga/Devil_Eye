@@ -1,18 +1,53 @@
 const MapController = (() => {
   let map = null;
+  let currentTileLayer = null;
+  let currentStyle = "dark";
   let clusterGroup = null;
   let onSelectCallback = null;
   let drawerHls = null;
   let snapshotTimer = null;
 
+  // 100% free, NO-API-KEY public basemap providers
+  const TILE_STYLES = {
+    dark: {
+      url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
+    },
+    standard: {
+      url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
+    },
+    satellite: {
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      attribution: "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics",
+      maxZoom: 18,
+    },
+    topo: {
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+      attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, OpenStreetMap",
+      maxZoom: 18,
+    },
+    terrain: {
+      url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+      attribution: "&copy; OpenStreetMap &copy; OpenTopoMap (CC-BY-SA)",
+      maxZoom: 17,
+    },
+  };
+
   const REGIONS = {
-    world: { center: [18.0, 22.0], zoom: 2.3 },
+    world: { center: [22.0, 15.0], zoom: 2.2 },
     sumbar: { center: [-0.78, 100.48], zoom: 9 },
     indonesia: { center: [-2.5, 118.0], zoom: 5 },
     singapore: { center: [1.3521, 103.8198], zoom: 11 },
     london: { center: [51.5072, -0.1276], zoom: 11 },
     finland: { center: [62.9, 25.7], zoom: 6 },
     austin: { center: [30.2672, -97.7431], zoom: 11 },
+    nyc: { center: [40.7128, -74.006], zoom: 11 },
+    calgary: { center: [51.0447, -114.0719], zoom: 11 },
+    ontario: { center: [43.6532, -79.3832], zoom: 8 },
+    norway: { center: [61.5, 9.0], zoom: 6 },
   };
 
   function statusColor(status) {
@@ -24,6 +59,27 @@ const MapController = (() => {
     return "#6c7586";
   }
 
+  function applyStyle(styleKey) {
+    if (!map) return;
+    const key = TILE_STYLES[styleKey] ? styleKey : "dark";
+    currentStyle = key;
+    const def = TILE_STYLES[key];
+
+    const container = map.getContainer();
+    Object.keys(TILE_STYLES).forEach((k) => container.classList.remove(`map-style-${k}`));
+    container.classList.add(`map-style-${key}`);
+
+    if (currentTileLayer) {
+      map.removeLayer(currentTileLayer);
+    }
+    currentTileLayer = L.tileLayer(def.url, {
+      attribution: def.attribution,
+      maxZoom: def.maxZoom,
+      noWrap: false,
+    }).addTo(map);
+    currentTileLayer.bringToBack();
+  }
+
   function init(containerId, onSelect) {
     onSelectCallback = onSelect;
     map = L.map(containerId, {
@@ -31,23 +87,20 @@ const MapController = (() => {
       worldCopyJump: true,
       minZoom: 2,
       maxZoom: 18,
+      zoomSnap: 0.5,
     }).setView(REGIONS.world.center, REGIONS.world.zoom);
 
-    // Clean, muted cartographic basemap (CartoDB Dark Matter) — zero harsh inversion
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: "&copy; OpenStreetMap &copy; CARTO",
-      subdomains: "abcd",
-      maxZoom: 19,
-    }).addTo(map);
+    applyStyle("dark");
 
     clusterGroup = L.markerClusterGroup({
       chunkedLoading: true,
-      maxClusterRadius: 46,
+      maxClusterRadius: 44,
       showCoverageOnHover: false,
       animate: true,
       animateAddingMarkers: false,
     });
     map.addLayer(clusterGroup);
+    invalidateSize();
   }
 
   function flyToRegion(key) {
@@ -111,7 +164,7 @@ const MapController = (() => {
     });
   }
 
-  function openDrawer(src, onInspectAi) {
+  function openDrawer(src, onInspectAi, onAddWatchlist) {
     cleanupDrawerMedia();
     const drawer = document.getElementById("mapDrawer");
     const media = document.getElementById("mapDrawerMedia");
@@ -120,6 +173,7 @@ const MapController = (() => {
     const notes = document.getElementById("mapDrawerNotes");
     const portalBtn = document.getElementById("mapDrawerPortalBtn");
     const aiBtn = document.getElementById("mapDrawerAiBtn");
+    const watchBtn = document.getElementById("mapDrawerWatchBtn");
 
     if (!drawer || !media) return;
 
@@ -135,6 +189,11 @@ const MapController = (() => {
       closeDrawer();
       if (onInspectAi) onInspectAi(src);
     };
+    if (watchBtn) {
+      watchBtn.onclick = () => {
+        if (onAddWatchlist) onAddWatchlist(src);
+      };
+    }
 
     media.innerHTML = `<span class="panel-meta">Memuat pratinjau...</span>`;
     drawer.classList.remove("closed");
@@ -199,13 +258,15 @@ const MapController = (() => {
 
   function invalidateSize() {
     if (map) {
-      setTimeout(() => map.invalidateSize({ animate: true }), 80);
-      setTimeout(() => map.invalidateSize({ animate: true }), 360);
+      setTimeout(() => map.invalidateSize({ animate: false }), 60);
+      setTimeout(() => map.invalidateSize({ animate: false }), 380);
     }
   }
 
   return {
     init,
+    applyStyle,
+    getStyle: () => currentStyle,
     renderMarkers,
     focusSource,
     focusSumbar: () => flyToRegion("sumbar"),

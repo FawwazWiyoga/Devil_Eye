@@ -1,12 +1,21 @@
-# PROJECT STATUS — CCTV Vision (v3.1)
+# PROJECT STATUS — CCTV Vision (v3.2)
 
 **Last Updated**: 2026-12-26
-**Current Development Phase**: v3.1 — Global Public CCTV Registry, Animated World Map Hero, Collapsible Sidebar & Legal Footer
+**Current Development Phase**: v3.2 — Lightweight Offloaded `Qwen3-VL-8B-Instruct` Engine, Multi-Frame Temporal VQA & Session Memory
 
 ---
 
 ## 1. Completed Features
 
+- **Qwen3-VL-8B-Instruct Offloaded Engine (`backend/app/core/vlm_engine.py`)**:
+  - Zero heavy 8B PyTorch weights loaded in FastAPI RAM (keeps backend lightweight & fast).
+  - Supports **Local Ollama** (`OLLAMA_MODEL=qwen3-vl:8b`) or any **OpenAI-compatible GPU server** (`VLM_API_BASE` + `VLM_API_KEY`, e.g., vLLM / LM Studio / SGLang serving `Qwen/Qwen3-VL-8B-Instruct`).
+  - Covers `object_understanding`, `activity_understanding`, `temporal_understanding` (3 evenly spaced keyframes), `visual_question_answering`, `context_retention` (bounded 8-turn sliding-window `SessionMemory`), and `real_time_practicality`.
+  - Lightweight optimizations: frame downscale (`max_width=512`, JPEG q=68), short-TTL query cache (`15s`), YOLO + `LightweightTracker` fusion, and honest grounded fallback when VLM server is offline.
+  - Endpoints: `GET /api/vlm/status`, `POST /api/ai/memory/clear`, updated `POST /api/ai/chat`.
+- **Test Results (2026-12-26)**: `pytest backend/tests -v` → **24 passed in 4.35s**.
+
+## 2. Previous Milestones
 - **Global Open Public CCTV Sync (`backend/app/core/global_sync.py`)**:
   - Aggregates open, unauthenticated official government APIs (zero API keys, zero CAPTCHA/anti-bot bypass):
     - **Sumatera Barat, Indonesia** (4 official portals): **103 live HLS cameras** (Padang, Bukittinggi, Solok, Pesisir Selatan)

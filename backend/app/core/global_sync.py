@@ -32,6 +32,7 @@ SG_API = "https://api.data.gov.sg/v1/transport/traffic-images"
 TFL_API = "https://api.tfl.gov.uk/Place/Type/JamCam"
 FINLAND_API = "https://tie.digitraffic.fi/api/weathercam/v1/stations"
 AUSTIN_API = "https://data.austintexas.gov/resource/b4k4-adkb.json"
+CALGARY_API = "https://data.calgary.ca/resource/k7p9-kppz.json"
 
 
 def _now_utc() -> str:
@@ -205,6 +206,48 @@ async def _fetch_austin(client: httpx.AsyncClient, limit: int = 80) -> Tuple[Lis
         return [], f"error: {exc}"
 
 
+async def _fetch_calgary(client: httpx.AsyncClient, limit: int = 80) -> Tuple[List[Dict[str, Any]], str]:
+    try:
+        r = await client.get(CALGARY_API, follow_redirects=True)
+        r.raise_for_status()
+        rows = r.json() if isinstance(r.json(), list) else []
+        out: List[Dict[str, Any]] = []
+        step = max(1, len(rows) // limit)
+        for row in rows[::step]:
+            if len(out) >= limit:
+                break
+            cam_url_obj = row.get("camera_url") or {}
+            img_url = str(cam_url_obj.get("url") or "").strip() if isinstance(cam_url_obj, dict) else ""
+            coords = (row.get("point") or {}).get("coordinates") or []
+            if not img_url or len(coords) < 2:
+                continue
+            lon, lat = float(coords[0]), float(coords[1])
+            loc_name = str(row.get("camera_location") or "Calgary Traffic Cam").strip()
+            quad = str(row.get("quadrant") or "").strip()
+            display = f"{loc_name} ({quad})" if quad else loc_name
+            out.append(
+                {
+                    "id": f"ca-yyc-{_slugify(loc_name)}",
+                    "name": display,
+                    "city": "Calgary",
+                    "province": "Alberta",
+                    "country": "Canada",
+                    "category": SourceCategory.ATCS_CITY,
+                    "portal_url": "https://trafficcam.calgary.ca/",
+                    "latitude": round(lat, 6),
+                    "longitude": round(lon, 6),
+                    "adapter": "global_snapshot",
+                    "notes": "Official City of Calgary Open Data traffic camera snapshot",
+                    "resolved_url": img_url,
+                    "res_type": StreamResolutionType.SNAPSHOT,
+                }
+            )
+        return out, f"ok ({len(out)} sampled)"
+    except Exception as exc:
+        logger.warning("Calgary sync failed: %s", exc)
+        return [], f"error: {exc}"
+
+
 async def sync_global_sources(
     registry: SourceRegistry, timeout_sec: float = 12.0
 ) -> Dict[str, Any]:
@@ -214,15 +257,16 @@ async def sync_global_sources(
         headers={"User-Agent": USER_AGENT},
         verify=True,
     ) as client:
-        (sg, sg_msg), (uk, uk_msg), (fi, fi_msg), (us, us_msg) = await asyncio.gather(
+        (sg, sg_msg), (uk, uk_msg), (fi, fi_msg), (us, us_msg), (ca, ca_msg) = await asyncio.gather(
             _fetch_singapore(client),
             _fetch_london(client),
             _fetch_finland(client),
             _fetch_austin(client),
+            _fetch_calgary(client),
         )
 
     now = _now_utc()
-    all_items = sg + uk + fi + us
+    all_items = sg + uk + fi + us + ca
     added = 0
     updated = 0
 
@@ -260,6 +304,7 @@ async def sync_global_sources(
             "London, UK (TfL)": uk_msg,
             "Finland (Digitraffic)": fi_msg,
             "Austin, USA (Open Data)": us_msg,
+            "Calgary, Canada (Open Data)": ca_msg,
         },
         "summary": registry.summary(),
     }

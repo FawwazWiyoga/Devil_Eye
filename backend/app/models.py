@@ -138,7 +138,39 @@ class SystemStatusResponse(BaseModel):
 
 
 class AIChatRequest(BaseModel):
-    """User query for the Explainable AI & BMKG assistant."""
+    """User query for the Qwen3-VL-8B-Instruct Explainable AI & BMKG assistant."""
 
     question: str = Field(..., min_length=1, max_length=1000)
     city: Optional[str] = None
+    session_id: str = "default"
+
+
+class WatchlistAddRequest(BaseModel):
+    """Add any global or local camera to the operator's Kamera Pengawasan collection."""
+
+    source_id: str
+    name: str
+    city: str
+    country: str = "Indonesia"
+    portal_url: str = ""
+    resolution_type: str = ""
+    resolved_stream_url: str = ""
+
+
+class VaultCreateRequest(BaseModel):
+    """Save an analytical record inside the internal Vault."""
+
+    title: str = Field(..., min_length=2, max_length=200)
+    category: str = "analysis"
+    source_id: str = ""
+    source_name: str = ""
+    city: str = ""
+    country: str = "Indonesia"
+    status: str = ""
+    density_score: float = 0.0
+    vehicle_count: int = 0
+    person_count: int = 0
+    weather_desc: str = ""
+    model_used: str = ""
+    summary: str = ""
+    payload: Dict[str, Any] = Field(default_factory=dict)
